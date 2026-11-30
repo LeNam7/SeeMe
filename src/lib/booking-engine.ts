@@ -16,6 +16,7 @@ import {
 import { getAllSiteSettings } from './settings';
 import { generateVietQrForBooking } from './vietqr';
 import { dispatchZaloNotification } from './zalo';
+import { sendCheckInConfirmationEmail } from './email';
 
 const ACTIVE_HOLD_STATUSES = ['PENDING', 'APPROVED', 'AWAITING_PAYMENT', 'CONFIRMED'] as const;
 
@@ -978,6 +979,7 @@ export async function performAdminBookingAction(params: {
       totalAmount: updated.booking.totalAmount,
       roomsSummary: updated.roomsSummary,
     }).catch(() => null);
+    await sendCheckInConfirmationEmail(updated.booking.id).catch(() => null);
   }
 
   return updated.booking;
@@ -1113,7 +1115,7 @@ export async function confirmGuestBookingPayment(bookingCode: string) {
       checkOutDate: updated.booking.checkOutDate,
       totalAmount: updated.booking.totalAmount,
       roomsSummary: updated.roomsSummary,
-    });
+    }).catch(() => null);
     await dispatchZaloNotification({
       bookingId: updated.booking.id,
       bookingCode: updated.booking.bookingCode,
@@ -1124,7 +1126,8 @@ export async function confirmGuestBookingPayment(bookingCode: string) {
       checkOutDate: updated.booking.checkOutDate,
       totalAmount: updated.booking.totalAmount,
       roomsSummary: updated.roomsSummary,
-    });
+    }).catch(() => null);
+    await sendCheckInConfirmationEmail(updated.booking.id).catch(() => null);
   }
 
   return updated.booking;
@@ -1301,6 +1304,7 @@ export async function processPaymentWebhookEvent(params: {
       totalAmount: outcome.booking.totalAmount,
       roomsSummary: outcome.roomsSummary,
     }).catch(() => null);
+    await sendCheckInConfirmationEmail(outcome.booking.id).catch(() => null);
   }
 
   return outcome;

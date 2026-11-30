@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { ensureSeeded } from '@/db/seed';
 import { requireAdminApi } from '@/lib/admin-guard';
+import { getEmailConfigStatus } from '@/lib/email';
 import { getAllSiteSettings, updateSiteSetting, type AllSiteSettings } from '@/lib/settings';
 
 export async function GET() {
@@ -10,11 +11,16 @@ export async function GET() {
   if (errorResponse) return errorResponse;
 
   const settings = await getAllSiteSettings();
+  const emailStatus = getEmailConfigStatus(settings.brand.name, settings.brand.email);
   return NextResponse.json({
     settings,
     envStatus: {
       zaloOaConfigured: Boolean(process.env.ZALO_OA_ACCESS_TOKEN),
       paymentWebhookSecretConfigured: Boolean(process.env.PAYMENT_WEBHOOK_SECRET),
+      emailConfigured: emailStatus.configured,
+      emailProvider: emailStatus.provider,
+      emailFrom: emailStatus.from,
+      smtpHost: emailStatus.smtpHost,
       databaseEngine: process.env.DATABASE_URL?.startsWith('postgres') ? 'PostgreSQL' : 'PGlite (Local PostgreSQL)',
     },
   });

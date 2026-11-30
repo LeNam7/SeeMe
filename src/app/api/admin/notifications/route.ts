@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { desc } from 'drizzle-orm';
+import { desc, eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { ensureSeeded } from '@/db/seed';
 import { requireAdminApi } from '@/lib/admin-guard';
+import { retryEmailNotification } from '@/lib/email';
 import { retryZaloNotification } from '@/lib/zalo';
 
 export async function GET() {
@@ -28,6 +29,18 @@ export async function POST(req: NextRequest) {
   if (!Number.isInteger(logId) || logId <= 0) {
     return NextResponse.json({ error: 'Thiếu ID bản ghi thông báo.' }, { status: 400 });
   }
-  const log = await retryZaloNotification(logId);
+
+  const [existing] = await db
+    .select()
+    .from(schema.notificationLogs)
+    .where(eq(schema.notificationLogs.id, logId));
+  if (!existing) {
+    return NextResponse.json({ error: 'Không tìm thấy bản ghi thông báo.' }, { status: 404 });
+  }
+
+  const log =
+    existing.channel === 'EMAIL'
+      ? await retryEmailNotification(logId)
+      : await retryZaloNotification(logId);
   return NextResponse.json({ log });
 }

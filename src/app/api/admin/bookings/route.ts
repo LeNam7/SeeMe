@@ -62,6 +62,14 @@ export async function GET(req: NextRequest) {
             .from(schema.bookingStatusHistory)
             .where(inArray(schema.bookingStatusHistory.bookingId, ids))
         : [];
+    const notifications =
+      ids.length > 0
+        ? await db
+            .select()
+            .from(schema.notificationLogs)
+            .where(inArray(schema.notificationLogs.bookingId, ids))
+            .orderBy(desc(schema.notificationLogs.createdAt))
+        : [];
 
     const enriched = rows.map((b) => ({
       ...b,
@@ -69,6 +77,7 @@ export async function GET(req: NextRequest) {
       services: services.filter((sv) => sv.bookingId === b.id),
       payments: pays.filter((py) => py.bookingId === b.id),
       history: histories.filter((hs) => hs.bookingId === b.id),
+      notifications: notifications.filter((nt) => nt.bookingId === b.id),
     }));
 
     return NextResponse.json({ bookings: enriched });

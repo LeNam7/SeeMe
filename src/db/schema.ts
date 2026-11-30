@@ -254,7 +254,7 @@ export const payments = pgTable('payments', {
 export const notificationLogs = pgTable('notification_logs', {
   id: serial('id').primaryKey(),
   bookingId: integer('booking_id').references(() => bookings.id, { onDelete: 'set null' }),
-  channel: text('channel').notNull().default('ZALO_OA'), // 'ZALO_OA' | 'ZALO_ZNS'
+  channel: text('channel').notNull().default('ZALO_OA'), // 'ZALO_OA' | 'ZALO_ZNS' | 'EMAIL'
   eventType: text('event_type').notNull(),
   recipient: text('recipient').notNull(),
   payload: jsonb('payload').notNull(),

@@ -45,6 +45,7 @@ export interface AdminBookingRecord {
   items?: AdminBookingItem[];
   services?: AdminBookingService[];
   payments?: AdminPaymentRecord[];
+  notifications?: AdminNotificationLog[];
   history?: {
     id: number;
     toStatus: string;
