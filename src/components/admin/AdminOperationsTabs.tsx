@@ -13,6 +13,7 @@ import {
   EyeOff,
   AlertTriangle,
   ExternalLink,
+  Mail,
 } from 'lucide-react';
 import { formatVnd } from '@/lib/dates';
 import type { AdminRoomRecord, AdminServiceRecord } from './AdminTypes';
@@ -1221,28 +1222,45 @@ export function AdminServicesTab({
 
 export function AdminSettingsTab({
   settings,
+  envStatus,
   onReload,
 }: {
   settings: AllSiteSettings;
+  envStatus?: {
+    emailConfigured?: boolean;
+    emailProvider?: string;
+    emailFrom?: string;
+    smtpHost?: string | null;
+  } | null;
   onReload: () => Promise<void>;
 }) {
   const [form, setForm] = useState(settings);
   const [savedBanner, setSavedBanner] = useState<string | null>(null);
+  const [qrUploadError, setQrUploadError] = useState<string | null>(null);
+  const [uploadingQr, setUploadingQr] = useState(false);
   const [savingSection, setSavingSection] = useState<string | null>(null);
 
-  async function saveSection(section: keyof AllSiteSettings) {
+  useEffect(() => {
+    setForm(settings);
+  }, [settings]);
+
+  async function saveSection(
+    section: keyof AllSiteSettings,
+    overrideValue?: AllSiteSettings[keyof AllSiteSettings]
+  ) {
     setSavedBanner(null);
     setSavingSection(section);
     try {
+      const valueToSave = overrideValue ?? form[section];
       const res = await fetch('/api/admin/settings', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ section, value: form[section] }),
+        body: JSON.stringify({ section, value: valueToSave }),
       });
       if (res.ok) {
         const names: Record<string, string> = {
           workflow: 'Quy trình đặt phòng',
-          payment: 'Tài khoản nhận VietQR',
+          payment: 'Ảnh mã QR nhận thanh toán',
           policy: 'Chính sách Hoàn / Hủy / Đổi phòng',
         };
         setSavedBanner(`Đã lưu cấu hình: ${names[section] || section}.`);
@@ -1251,6 +1269,39 @@ export function AdminSettingsTab({
     } finally {
       setSavingSection(null);
     }
+  }
+
+  async function handleQrImageUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingQr(true);
+    setQrUploadError(null);
+    setSavedBanner(null);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/admin/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setQrUploadError(data.error || 'Tải ảnh mã QR thất bại. Vui lòng thử lại.');
+        return;
+      }
+      const nextPayment = { ...form.payment, qrImageUrl: data.url as string };
+      setForm((prev) => ({ ...prev, payment: nextPayment }));
+      await saveSection('payment', nextPayment);
+    } catch {
+      setQrUploadError('Lỗi kết nối khi tải ảnh mã QR.');
+    } finally {
+      setUploadingQr(false);
+      e.target.value = '';
+    }
+  }
+
+  async function handleRemoveQrImage() {
+    setQrUploadError(null);
+    const nextPayment = { ...form.payment, qrImageUrl: '' };
+    setForm((prev) => ({ ...prev, payment: nextPayment }));
+    await saveSection('payment', nextPayment);
   }
 
   return (
@@ -1262,71 +1313,167 @@ export function AdminSettingsTab({
         </div>
       )}
 
-      {/* Bank / VietQR */}
-      <div className="bg-white rounded-xl border border-black/10 p-5 sm:p-6 space-y-4 text-sm">
-        <div>
-          <h3 className="font-display text-xl text-[#221f1c]">Tài khoản ngân hàng nhận VietQR</h3>
-          <p className="text-xs text-[#5c5750] mt-0.5">
-            Thông tin này được nhúng trực tiếp vào mã QR thanh toán tự động gửi cho khách.
-          </p>
+      {/* Payment QR Code Image Upload */}
+      <div className="bg-white rounded-xl border border-black/10 p-5 sm:p-6 space-y-5 text-sm">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="font-display text-xl font-extrabold text-[#221f1c]">
+              Ảnh mã QR nhận thanh toán
+            </h3>
+            <p className="text-xs text-[#5c5750] mt-0.5">
+              Tải trực tiếp ảnh mã QR ngân hàng của homestay — hệ thống sẽ hiển thị ngay cho khách
+              quét chuyển khoản khi đặt phòng.
+            </p>
+          </div>
+          <span
+            className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${
+              form.payment.qrImageUrl
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : 'bg-amber-50 text-amber-900 border-amber-200'
+            }`}
+          >
+            {form.payment.qrImageUrl ? 'Đã tải ảnh QR' : 'Chưa tải ảnh QR'}
+          </span>
         </div>
 
-        <div className="grid sm:grid-cols-2 gap-4 text-xs">
-          <div>
-            <label className="block font-semibold text-[#5c5750] mb-1.5">Mã BIN ngân hàng (vd: 970436 VCB)</label>
-            <input
-              type="text"
-              value={form.payment.bankBin}
-              onChange={(e) =>
-                setForm({ ...form, payment: { ...form.payment, bankBin: e.target.value } })
-              }
-              className="seeme-input h-[44px]"
-            />
+        {qrUploadError && (
+          <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{qrUploadError}</span>
           </div>
-          <div>
-            <label className="block font-semibold text-[#5c5750] mb-1.5">Tên ngân hàng</label>
-            <input
-              type="text"
-              value={form.payment.bankName}
-              onChange={(e) =>
-                setForm({ ...form, payment: { ...form.payment, bankName: e.target.value } })
-              }
-              className="seeme-input h-[44px]"
-            />
+        )}
+
+        <div className="grid sm:grid-cols-12 gap-5 items-center">
+          {/* QR Preview Frame */}
+          <div className="sm:col-span-5 flex flex-col items-center justify-center rounded-xl border border-dashed border-black/20 bg-[#faf7f1] p-4 min-h-[240px]">
+            {form.payment.qrImageUrl ? (
+              <img
+                src={form.payment.qrImageUrl}
+                alt="Ảnh mã QR thanh toán SEEME Homestay"
+                data-admin-qr-preview
+                className="max-h-64 w-auto object-contain rounded-lg bg-white p-2 border border-black/10 shadow-sm"
+              />
+            ) : (
+              <div className="text-center space-y-2 py-4">
+                <div className="w-12 h-12 rounded-full bg-[#ebe3d5] text-[#8d3f28] mx-auto flex items-center justify-center">
+                  <Upload className="w-5 h-5" />
+                </div>
+                <p className="text-xs font-semibold text-[#221f1c]">Chưa có ảnh mã QR</p>
+                <p className="text-[11px] text-[#5c5750] max-w-[220px]">
+                  Chụp màn hình mã VietQR từ app ngân hàng rồi tải lên (JPG, PNG, WebP · tối đa 5MB)
+                </p>
+              </div>
+            )}
           </div>
-          <div>
-            <label className="block font-semibold text-[#5c5750] mb-1.5">Số tài khoản nhận tiền</label>
-            <input
-              type="text"
-              value={form.payment.accountNo}
-              onChange={(e) =>
-                setForm({ ...form, payment: { ...form.payment, accountNo: e.target.value } })
-              }
-              placeholder="Nhập số tài khoản thật của homestay"
-              className="seeme-input h-[44px] tabular-nums"
-            />
-          </div>
-          <div>
-            <label className="block font-semibold text-[#5c5750] mb-1.5">Tên chủ tài khoản (Không dấu)</label>
-            <input
-              type="text"
-              value={form.payment.accountName}
-              onChange={(e) =>
-                setForm({ ...form, payment: { ...form.payment, accountName: e.target.value } })
-              }
-              className="seeme-input h-[44px]"
-            />
+
+          {/* Upload Controls */}
+          <div className="sm:col-span-7 space-y-3.5">
+            <div className="text-xs text-[#47423c] space-y-1.5 leading-relaxed">
+              <p>
+                • Sau khi chọn ảnh, hệ thống <strong>tự động lưu ngay</strong> và cập nhật trực tiếp
+                lên trang thanh toán của khách (<code>/booking/...</code>).
+              </p>
+              <p>
+                • Khách sẽ thấy rõ ảnh mã QR này kèm đúng <strong>Số tiền cần chuyển</strong> và{' '}
+                <strong>Nội dung chuyển khoản theo mã đơn</strong>.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <label
+                data-upload-qr-label
+                className="btn btn--primary text-xs py-2.5 px-4 cursor-pointer inline-flex items-center gap-2"
+              >
+                <Upload className="w-4 h-4" />
+                {uploadingQr
+                  ? 'Đang tải ảnh QR...'
+                  : form.payment.qrImageUrl
+                    ? 'Đổi ảnh QR khác'
+                    : 'Tải ảnh QR từ máy'}
+                <input
+                  type="file"
+                  data-upload-qr-input
+                  accept="image/png,image/jpeg,image/webp"
+                  disabled={uploadingQr || savingSection === 'payment'}
+                  onChange={handleQrImageUpload}
+                  className="hidden"
+                />
+              </label>
+
+              {form.payment.qrImageUrl && (
+                <button
+                  type="button"
+                  data-remove-qr-btn
+                  disabled={savingSection === 'payment'}
+                  onClick={() => void handleRemoveQrImage()}
+                  className="text-xs font-semibold py-2.5 px-3.5 rounded-lg border border-red-200 bg-red-50/70 hover:bg-red-100 text-red-700 inline-flex items-center gap-1.5 transition"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  Xóa ảnh QR
+                </button>
+              )}
+            </div>
+
+            {/* Optional text bank details (collapsed by default) */}
+            <details className="pt-2 border-t border-black/10 text-xs">
+              <summary className="cursor-pointer font-semibold text-[#5c5750] hover:text-[#221f1c] select-none">
+                Tùy chọn: Ghi thêm tên ngân hàng &amp; số tài khoản dạng chữ (để khách chép nhanh)
+              </summary>
+              <div className="grid sm:grid-cols-2 gap-3 mt-3">
+                <div>
+                  <label className="block font-semibold text-[#5c5750] mb-1">Tên ngân hàng</label>
+                  <input
+                    type="text"
+                    value={form.payment.bankName}
+                    onChange={(e) =>
+                      setForm({ ...form, payment: { ...form.payment, bankName: e.target.value } })
+                    }
+                    placeholder="vd: Vietcombank, MB Bank..."
+                    className="seeme-input h-[40px]"
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#5c5750] mb-1">Số tài khoản</label>
+                  <input
+                    type="text"
+                    value={form.payment.accountNo}
+                    onChange={(e) =>
+                      setForm({ ...form, payment: { ...form.payment, accountNo: e.target.value } })
+                    }
+                    placeholder="Bỏ trống nếu chỉ dùng ảnh QR"
+                    className="seeme-input h-[40px] tabular-nums"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-[#5c5750] mb-1">
+                    Tên chủ tài khoản (Không dấu)
+                  </label>
+                  <input
+                    type="text"
+                    value={form.payment.accountName}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        payment: { ...form.payment, accountName: e.target.value },
+                      })
+                    }
+                    className="seeme-input h-[40px]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <button
+                    type="button"
+                    disabled={savingSection === 'payment'}
+                    onClick={() => void saveSection('payment')}
+                    className="btn btn--secondary text-xs py-2 px-3.5"
+                  >
+                    {savingSection === 'payment' ? 'Đang lưu...' : 'Lưu thông tin chữ bổ sung'}
+                  </button>
+                </div>
+              </div>
+            </details>
           </div>
         </div>
-
-        <button
-          type="button"
-          disabled={savingSection === 'payment'}
-          onClick={() => void saveSection('payment')}
-          className="btn btn--primary text-xs"
-        >
-          {savingSection === 'payment' ? 'Đang lưu...' : 'Lưu thông tin tài khoản VietQR'}
-        </button>
       </div>
 
       {/* Configurable Cancellation Policy */}
@@ -1454,6 +1601,60 @@ export function AdminSettingsTab({
         >
           {savingSection === 'policy' ? 'Đang lưu...' : 'Lưu cấu hình Chính sách'}
         </button>
+      </div>
+
+      {/* Email Check-in Confirmation Status */}
+      <div className="bg-white rounded-xl border border-black/10 p-5 sm:p-6 space-y-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Mail className="w-5 h-5 text-[#8d3f28]" />
+            <h3 className="font-display text-xl text-[#221f1c]">
+              Email xác nhận thanh toán &amp; nhận phòng
+            </h3>
+          </div>
+          <span
+            className={`text-xs font-semibold px-2.5 py-1 rounded-full border ${
+              envStatus?.emailConfigured
+                ? 'bg-emerald-50 text-emerald-900 border-emerald-200'
+                : 'bg-amber-50 text-amber-900 border-amber-200'
+            }`}
+          >
+            {envStatus?.emailConfigured
+              ? envStatus.emailProvider === 'resend'
+                ? 'Đã kết nối Resend API'
+                : `Đã kết nối SMTP${envStatus.smtpHost ? ` (${envStatus.smtpHost})` : ''}`
+              : 'Chưa cấu hình máy chủ gửi email'}
+          </span>
+        </div>
+
+        <p className="text-xs text-[#5c5750] leading-relaxed">
+          Ngay khi đơn đặt phòng được xác nhận thanh toán (khách xác nhận VietQR, Admin đối soát
+          hoặc Webhook ngân hàng), hệ thống sẽ tự động gửi email phiếu xác nhận nhận phòng (mã đơn,
+          phòng, ngày giờ check-in/out, địa chỉ Google Maps và hướng dẫn mang CCCD/Hộ chiếu) đến
+          email của khách.
+        </p>
+
+        {envStatus?.emailFrom && (
+          <div className="text-xs text-[#3c342e] bg-[#faf7f1] border border-black/10 rounded-lg px-3.5 py-2.5">
+            Địa chỉ gửi mặc định (<code>EMAIL_FROM</code>):{' '}
+            <strong>{envStatus.emailFrom}</strong>
+          </div>
+        )}
+
+        {!envStatus?.emailConfigured && (
+          <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+            <div className="font-semibold">Cách kích hoạt gửi email thật trong file .env:</div>
+            <p>
+              • <strong>Cách 1 (SMTP / Gmail App Password):</strong> Cấu hình{' '}
+              <code>SMTP_HOST</code>, <code>SMTP_PORT</code>, <code>SMTP_SECURE</code>,{' '}
+              <code>SMTP_USER</code>, <code>SMTP_PASS</code> và <code>EMAIL_FROM</code>.
+            </p>
+            <p>
+              • <strong>Cách 2 (Resend API):</strong> Cấu hình <code>RESEND_API_KEY</code> và{' '}
+              <code>EMAIL_FROM</code>.
+            </p>
+          </div>
+        )}
       </div>
     </div>
   );

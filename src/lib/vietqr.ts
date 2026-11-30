@@ -65,10 +65,14 @@ export async function generateVietQrForBooking(params: {
   const { bookingCode, amount, paymentSettings } = params;
   const cleanCode = bookingCode.replace(/[^A-Z0-9-]/gi, '').toUpperCase();
   const transferContent = `SEEME ${cleanCode}`;
-  const isAccountConfigured = Boolean(paymentSettings.accountNo?.trim());
-  const accountNoDisplay = isAccountConfigured
+  const customQrUrl = paymentSettings.qrImageUrl?.trim() || '';
+  const hasBankAccount = Boolean(paymentSettings.accountNo?.trim());
+  const isAccountConfigured = Boolean(customQrUrl || hasBankAccount);
+  const accountNoDisplay = hasBankAccount
     ? paymentSettings.accountNo.trim()
-    : 'CHUA-CAU-HINH-SO-TAI-KHOAN';
+    : customQrUrl
+      ? ''
+      : 'CHUA-CAU-HINH-SO-TAI-KHOAN';
 
   const qrPayload = buildVietQrPayload({
     bankBin: paymentSettings.bankBin,
@@ -77,27 +81,31 @@ export async function generateVietQrForBooking(params: {
     transferContent,
   });
 
-  // Always render crisp local SVG Data URI from the true EMVCo VietQR payload so the image
-  // never fails offline or in local testing, AND include standard VietQR QuickLink when configured.
-  const qrDataUri = await QRCode.toDataURL(qrPayload, {
-    width: 480,
-    margin: 2,
-    errorCorrectionLevel: 'M',
-    color: {
-      dark: '#221f1c',
-      light: '#f6f1e7',
-    },
-  });
+  // Always render crisp local SVG Data URI from the true EMVCo VietQR payload as fallback,
+  // or directly use the homestay's uploaded custom QR image when configured in Admin Settings.
+  const qrDataUri = customQrUrl
+    ? customQrUrl
+    : await QRCode.toDataURL(qrPayload, {
+        width: 480,
+        margin: 2,
+        errorCorrectionLevel: 'M',
+        color: {
+          dark: '#221f1c',
+          light: '#f6f1e7',
+        },
+      });
 
-  const quickLinkUrl = isAccountConfigured
-    ? `https://img.vietqr.io/image/${encodeURIComponent(paymentSettings.bankBin)}-${encodeURIComponent(
-        paymentSettings.accountNo.trim()
-      )}-${encodeURIComponent(paymentSettings.template || 'compact2')}.png?amount=${Math.round(
-        amount
-      )}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(
-        paymentSettings.accountName
-      )}`
-    : qrDataUri;
+  const quickLinkUrl = customQrUrl
+    ? customQrUrl
+    : hasBankAccount
+      ? `https://img.vietqr.io/image/${encodeURIComponent(paymentSettings.bankBin)}-${encodeURIComponent(
+          paymentSettings.accountNo.trim()
+        )}-${encodeURIComponent(paymentSettings.template || 'compact2')}.png?amount=${Math.round(
+          amount
+        )}&addInfo=${encodeURIComponent(transferContent)}&accountName=${encodeURIComponent(
+          paymentSettings.accountName
+        )}`
+      : qrDataUri;
 
   return {
     bankBin: paymentSettings.bankBin,

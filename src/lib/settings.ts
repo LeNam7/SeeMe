@@ -23,6 +23,7 @@ export interface PaymentSettingsConfig {
   accountNo: string;
   accountName: string;
   template: string;
+  qrImageUrl: string;
   depositRatio: number; // 1.0 = 100% per brief
 }
 
@@ -78,6 +79,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettingsConfig = {
   accountNo: process.env.VIETQR_ACCOUNT_NO || '',
   accountName: process.env.VIETQR_ACCOUNT_NAME || 'SEEME HOMESTAY',
   template: process.env.VIETQR_TEMPLATE || 'compact2',
+  qrImageUrl: process.env.VIETQR_CUSTOM_IMAGE_URL || '',
   depositRatio: 1.0,
 };
 

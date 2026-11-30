@@ -20,6 +20,8 @@ import {
   Search,
   Menu,
   X,
+  Mail,
+  Send,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { formatDateVi, formatVnd } from '@/lib/dates';
@@ -186,10 +188,22 @@ export function AdminConsole({
   const [rooms, setRooms] = useState<AdminRoomRecord[]>([]);
   const [services, setServices] = useState<AdminServiceRecord[]>([]);
   const [settings, setSettings] = useState<AllSiteSettings | null>(null);
+  const [envStatus, setEnvStatus] = useState<{
+    emailConfigured?: boolean;
+    emailProvider?: string;
+    emailFrom?: string;
+    smtpHost?: string | null;
+  } | null>(null);
 
   const [selectedBooking, setSelectedBooking] = useState<AdminBookingRecord | null>(null);
   const [bankRefInput, setBankRefInput] = useState('');
   const [rejectReasonInput, setRejectReasonInput] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailFeedback, setEmailFeedback] = useState<{
+    type: 'success' | 'warning' | 'error';
+    text: string;
+  } | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const loadAllData = useCallback(async () => {
@@ -215,10 +229,20 @@ export function AdminConsole({
         const dJson = await dRes.json();
         setKpis(dJson.kpis);
       }
-      if (bRes.ok) setBookings((await bRes.json()).bookings || []);
+      if (bRes.ok) {
+        const nextBookings: AdminBookingRecord[] = (await bRes.json()).bookings || [];
+        setBookings(nextBookings);
+        setSelectedBooking((prev) =>
+          prev ? nextBookings.find((b) => b.id === prev.id) ?? prev : null
+        );
+      }
       if (rRes.ok) setRooms((await rRes.json()).rooms || []);
       if (sRes.ok) setServices((await sRes.json()).services || []);
-      if (stRes.ok) setSettings((await stRes.json()).settings || null);
+      if (stRes.ok) {
+        const stJson = await stRes.json();
+        setSettings(stJson.settings || null);
+        setEnvStatus(stJson.envStatus || null);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -227,6 +251,11 @@ export function AdminConsole({
   useEffect(() => {
     void loadAllData();
   }, [loadAllData]);
+
+  useEffect(() => {
+    setEmailInput(selectedBooking?.customerEmail || '');
+    setEmailFeedback(null);
+  }, [selectedBooking?.id]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -280,6 +309,56 @@ export function AdminConsole({
     setRejectReasonInput('');
     setSelectedBooking(null);
     await loadAllData();
+  }
+
+  async function handleSendCheckInEmail(bookingId: number) {
+    setSendingEmail(true);
+    setEmailFeedback(null);
+    try {
+      const res = await fetch(`/api/admin/bookings/${bookingId}/action`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'SEND_CHECKIN_EMAIL',
+          email: emailInput.trim() || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setEmailFeedback({
+          type: 'error',
+          text: json.error || 'Không thể gửi email xác nhận nhận phòng.',
+        });
+        return;
+      }
+      const status = json.emailResult?.status;
+      if (status === 'SENT') {
+        setEmailFeedback({
+          type: 'success',
+          text: `Đã gửi email xác nhận nhận phòng tới ${json.emailResult?.log?.recipient || emailInput}.`,
+        });
+      } else if (status === 'PENDING_CONFIG') {
+        setEmailFeedback({
+          type: 'warning',
+          text:
+            json.emailResult?.log?.errorMessage ||
+            'Chưa cấu hình SMTP hoặc RESEND_API_KEY trong .env. Hệ thống đã lưu nhật ký gửi.',
+        });
+      } else {
+        setEmailFeedback({
+          type: 'error',
+          text: json.emailResult?.log?.errorMessage || 'Gửi email thất bại, vui lòng kiểm tra cấu hình SMTP/Resend.',
+        });
+      }
+      await loadAllData();
+    } catch {
+      setEmailFeedback({
+        type: 'error',
+        text: 'Lỗi kết nối khi gửi email xác nhận nhận phòng.',
+      });
+    } finally {
+      setSendingEmail(false);
+    }
   }
 
   const bookingCounts = useMemo(() => {
@@ -382,7 +461,7 @@ export function AdminConsole({
 
   const activeTabMeta = NAV_TABS.find((t) => t.id === activeTab) ?? NAV_TABS[0];
   const pendingRoomsWarning = rooms.some((r) => !r.isPriceConfigured);
-  const bankUnconfigured = !settings?.payment.accountNo;
+  const bankUnconfigured = !settings?.payment.qrImageUrl && !settings?.payment.accountNo;
   const dashboardBookings =
     dashboardFilter === 'ACTION_REQUIRED' ? actionRequiredBookings : bookings;
 
@@ -633,7 +712,7 @@ export function AdminConsole({
                 )}
                 {bankUnconfigured && (
                   <div>
-                    • Chưa điền số tài khoản ngân hàng nhận VietQR hiển thị cho khách khi thanh toán.
+                    • Chưa tải ảnh mã QR thanh toán hiển thị cho khách khi đặt phòng.
                   </div>
                 )}
               </div>
@@ -653,7 +732,7 @@ export function AdminConsole({
                     onClick={() => setActiveTab('settings')}
                     className="px-3 py-1.5 rounded-lg bg-white border border-amber-300 font-semibold text-amber-950 hover:bg-amber-100"
                   >
-                    Điền STK VietQR
+                    Tải ảnh QR thanh toán
                   </button>
                 )}
               </div>
@@ -844,11 +923,13 @@ export function AdminConsole({
                         <strong className="text-[#221f1c]">Tự động (Đang TT → Hoàn tất)</strong>
                       </div>
                       <div className="flex items-center justify-between py-1">
-                        <span className="text-[#5c5750]">Tài khoản VietQR</span>
+                        <span className="text-[#5c5750]">Mã QR thanh toán</span>
                         <strong className="text-[#221f1c] text-right truncate max-w-[160px]">
-                          {settings?.payment.accountNo
-                            ? `${settings.payment.bankName} · ${settings.payment.accountNo}`
-                            : 'Chưa cấu hình'}
+                          {settings?.payment.qrImageUrl
+                            ? 'Đã tải ảnh QR'
+                            : settings?.payment.accountNo
+                              ? `${settings.payment.bankName} · ${settings.payment.accountNo}`
+                              : 'Chưa cấu hình'}
                         </strong>
                       </div>
                     </div>
@@ -1094,7 +1175,7 @@ export function AdminConsole({
             <AdminServicesTab services={services} onReload={loadAllData} />
           )}
           {activeTab === 'settings' && settings && (
-            <AdminSettingsTab settings={settings} onReload={loadAllData} />
+            <AdminSettingsTab settings={settings} envStatus={envStatus} onReload={loadAllData} />
           )}
         </main>
       </div>
@@ -1330,6 +1411,89 @@ export function AdminConsole({
                   </div>
                 </div>
               )}
+
+              {(selectedBooking.status === 'CONFIRMED' ||
+                selectedBooking.paymentStatus === 'PAID') &&
+                (() => {
+                  const latestEmailLog = selectedBooking.notifications?.find(
+                    (n) =>
+                      n.channel === 'EMAIL' &&
+                      n.eventType === 'PAYMENT_CONFIRMED_CHECKIN_EMAIL'
+                  );
+                  const emailStatusBadge =
+                    latestEmailLog?.status === 'SENT'
+                      ? { label: 'Đã gửi email', cls: 'bg-emerald-50 text-emerald-900 border-emerald-200' }
+                      : latestEmailLog?.status === 'PENDING_CONFIG'
+                        ? { label: 'Chờ cấu hình SMTP/Resend', cls: 'bg-amber-50 text-amber-900 border-amber-200' }
+                        : latestEmailLog?.status === 'FAILED'
+                          ? { label: 'Gửi lỗi', cls: 'bg-red-50 text-red-900 border-red-200' }
+                          : { label: 'Chưa gửi', cls: 'bg-neutral-100 text-neutral-700 border-black/10' };
+
+                  return (
+                    <div className="p-3.5 rounded-xl bg-[#faf7f1] border border-black/10 space-y-2.5 text-xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-semibold text-[#221f1c] inline-flex items-center gap-1.5">
+                          <Mail className="w-4 h-4 text-[#8d3f28]" />
+                          Email xác nhận nhận phòng cho khách
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${emailStatusBadge.cls}`}
+                        >
+                          {emailStatusBadge.label}
+                        </span>
+                      </div>
+
+                      {latestEmailLog && (
+                        <div className="text-[11px] text-[#5c5750] space-y-0.5">
+                          <div>
+                            Người nhận gần nhất: <strong>{latestEmailLog.recipient}</strong> ·{' '}
+                            {new Date(latestEmailLog.createdAt).toLocaleString('vi-VN')}
+                          </div>
+                          {latestEmailLog.errorMessage && (
+                            <div className="text-amber-900">{latestEmailLog.errorMessage}</div>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="email"
+                          value={emailInput}
+                          onChange={(e) => setEmailInput(e.target.value)}
+                          placeholder="Nhập email khách để gửi phiếu nhận phòng..."
+                          className="seeme-input h-[40px] text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={sendingEmail}
+                          onClick={() => void handleSendCheckInEmail(selectedBooking.id)}
+                          className="btn btn--secondary text-xs shrink-0 py-2 px-3.5 inline-flex items-center justify-center gap-1.5"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          {sendingEmail
+                            ? 'Đang gửi...'
+                            : latestEmailLog
+                              ? 'Gửi lại email'
+                              : 'Gửi email nhận phòng'}
+                        </button>
+                      </div>
+
+                      {emailFeedback && (
+                        <div
+                          className={`p-2.5 rounded-lg border text-[11px] ${
+                            emailFeedback.type === 'success'
+                              ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                              : emailFeedback.type === 'warning'
+                                ? 'bg-amber-50 border-amber-200 text-amber-950'
+                                : 'bg-red-50 border-red-200 text-red-900'
+                          }`}
+                        >
+                          {emailFeedback.text}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
               {!['REJECTED', 'CANCELLED', 'EXPIRED'].includes(selectedBooking.status) && (
                 <div className="p-3.5 rounded-xl bg-red-50 border border-red-200 space-y-2">

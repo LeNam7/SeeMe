@@ -11,6 +11,7 @@ import {
   RefreshCw,
   ShieldCheck,
   PhoneCall,
+  Mail,
 } from 'lucide-react';
 import { formatDateVi, formatVnd } from '@/lib/dates';
 
@@ -66,6 +67,7 @@ interface BookingDetailPayload {
     status: string;
     qrImageUrl: string;
     externalQrUrl: string | null;
+    isCustomQr?: boolean;
     bankBin: string;
     bankName: string;
     accountNo: string;
@@ -84,6 +86,11 @@ interface BookingDetailPayload {
     note: string | null;
     createdAt: string;
   }[];
+  checkInEmail?: {
+    status: string;
+    recipient: string;
+    updatedAt: string;
+  } | null;
   brand: {
     name: string;
     hotline: string;
@@ -211,7 +218,8 @@ export function BookingStatusView({ initialData }: { initialData: BookingDetailP
 
   const b = data.booking;
   const p = data.payment;
-  const unconfiguredBank = p && p.accountNo.startsWith('CHUA-CAU-HINH');
+  const hasRealBankAccount = Boolean(p?.accountNo && !p.accountNo.startsWith('CHUA-CAU-HINH'));
+  const unconfiguredBank = Boolean(p && !p.isCustomQr && !hasRealBankAccount);
 
   return (
     <div className="space-y-6">
@@ -268,14 +276,36 @@ export function BookingStatusView({ initialData }: { initialData: BookingDetailP
         {b.status === 'CONFIRMED' && (
           <div className="p-4 rounded-lg bg-emerald-50 border border-emerald-200 text-sm text-emerald-950 flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-700 mt-0.5" />
-            <div>
+            <div className="space-y-2">
               <strong>Đặt phòng đã hoàn tất!</strong>
-              <p className="mt-1 text-emerald-900">
+              <p className="text-emerald-900">
                 Thanh toán {formatVnd(b.totalAmount)} đã hoàn tất
                 {p?.transactionRef ? ` (Mã tham chiếu: ${p.transactionRef})` : ''}. Phòng của bạn
                 đã được lưu giữ cố định trong hệ thống từ ngày {formatDateVi(b.checkInDate)} đến{' '}
                 {formatDateVi(b.checkOutDate)}.
               </p>
+              <div className="flex items-start gap-2 pt-2 border-t border-emerald-200/80 text-xs text-emerald-900">
+                <Mail className="w-4 h-4 shrink-0 text-emerald-700 mt-0.5" />
+                {data.checkInEmail?.status === 'SENT' ? (
+                  <span>
+                    Email xác nhận thanh toán &amp; hướng dẫn nhận phòng đã được gửi tới{' '}
+                    <strong>{data.checkInEmail.recipient}</strong>. Vui lòng mang theo CCCD/Hộ
+                    chiếu và mã đơn <strong>{b.bookingCode}</strong> khi nhận phòng.
+                  </span>
+                ) : b.customerEmail ? (
+                  <span>
+                    Thông tin xác nhận nhận phòng cho địa chỉ <strong>{b.customerEmail}</strong> đã
+                    được ghi nhận trên hệ thống. Bạn có thể lưu trực tiếp mã đơn{' '}
+                    <strong>{b.bookingCode}</strong> và trang này để xuất trình cùng CCCD/Hộ chiếu
+                    khi đến homestay.
+                  </span>
+                ) : (
+                  <span>
+                    Vui lòng lưu lại mã đơn <strong>{b.bookingCode}</strong> để xuất trình cùng
+                    CCCD/Hộ chiếu khi làm thủ tục nhận phòng tại SEEME Homestay.
+                  </span>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -313,9 +343,9 @@ export function BookingStatusView({ initialData }: { initialData: BookingDetailP
             <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-950 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
               <span>
-                Lưu ý vận hành: Chủ homestay chưa nhập Số tài khoản ngân hàng trong Cài đặt Admin,
-                nên QR dưới đây mang mã cấu trúc tạm. Vui lòng liên hệ{' '}
-                <strong>{data.brand.hotline}</strong> hoặc chờ Admin cập nhật tài khoản nhận tiền.
+                Lưu ý vận hành: Chủ homestay chưa tải ảnh mã QR thanh toán trong Cài đặt Admin. Vui
+                lòng liên hệ <strong>{data.brand.hotline}</strong> hoặc chờ Admin cập nhật mã QR
+                nhận tiền.
               </span>
             </div>
           )}
@@ -328,38 +358,51 @@ export function BookingStatusView({ initialData }: { initialData: BookingDetailP
                   const target = e.currentTarget;
                   if (target.src !== p.qrImageUrl) target.src = p.qrImageUrl;
                 }}
-                alt={`Mã VietQR thanh toán đơn ${b.bookingCode}`}
-                className="w-60 h-60 object-contain rounded-lg bg-white p-2 border border-black/10"
+                alt={`Mã QR thanh toán đơn ${b.bookingCode}`}
+                className="w-64 h-64 sm:w-72 sm:h-72 object-contain rounded-lg bg-white p-2 border border-black/10"
               />
               <span className="text-[11px] text-[#5c5750] mt-2 text-center">
-                Mã QR tự động khóa đúng số tiền {formatVnd(p.amount)} và nội dung{' '}
-                <strong>{p.transferContent}</strong>
+                {p.isCustomQr ? (
+                  <>
+                    Quét mã QR chuyển đúng <strong>{formatVnd(p.amount)}</strong> với nội dung{' '}
+                    <strong>{p.transferContent}</strong>
+                  </>
+                ) : (
+                  <>
+                    Mã QR tự động khóa đúng số tiền {formatVnd(p.amount)} và nội dung{' '}
+                    <strong>{p.transferContent}</strong>
+                  </>
+                )}
               </span>
             </div>
 
             <div className="md:col-span-7 space-y-3 text-sm">
-              <div className="p-3 rounded-lg bg-[#faf7f1] border border-black/10 flex justify-between items-center">
-                <div>
-                  <span className="text-xs text-[#5c5750] block">Ngân hàng thụ hưởng</span>
-                  <strong className="text-[#221f1c]">{p.bankName}</strong>
-                </div>
-                <span className="text-xs text-[#5c5750]">BIN {p.bankBin || ''}</span>
-              </div>
+              {hasRealBankAccount && (
+                <>
+                  <div className="p-3 rounded-lg bg-[#faf7f1] border border-black/10 flex justify-between items-center">
+                    <div>
+                      <span className="text-xs text-[#5c5750] block">Ngân hàng thụ hưởng</span>
+                      <strong className="text-[#221f1c]">{p.bankName}</strong>
+                    </div>
+                    {p.bankBin && <span className="text-xs text-[#5c5750]">BIN {p.bankBin}</span>}
+                  </div>
 
-              <div className="p-3 rounded-lg bg-[#faf7f1] border border-black/10 flex justify-between items-center gap-2">
-                <div>
-                  <span className="text-xs text-[#5c5750] block">Số tài khoản / Chủ tài khoản</span>
-                  <strong className="text-[#221f1c]">{p.accountNo}</strong> · {p.accountName}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void copyValue('stk', p.accountNo)}
-                  className="text-xs px-2.5 py-1 rounded border border-black/15 bg-white hover:bg-[#ebe3d5] inline-flex items-center gap-1"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                  {copiedField === 'stk' ? 'Đã chép' : 'Chép'}
-                </button>
-              </div>
+                  <div className="p-3 rounded-lg bg-[#faf7f1] border border-black/10 flex justify-between items-center gap-2">
+                    <div>
+                      <span className="text-xs text-[#5c5750] block">Số tài khoản / Chủ tài khoản</span>
+                      <strong className="text-[#221f1c]">{p.accountNo}</strong> · {p.accountName}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void copyValue('stk', p.accountNo)}
+                      className="text-xs px-2.5 py-1 rounded border border-black/15 bg-white hover:bg-[#ebe3d5] inline-flex items-center gap-1"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedField === 'stk' ? 'Đã chép' : 'Chép'}
+                    </button>
+                  </div>
+                </>
+              )}
 
               <div className="p-3 rounded-lg bg-[#faf7f1] border border-black/10 flex justify-between items-center gap-2">
                 <div>

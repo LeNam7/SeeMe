@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
     await fs.writeFile(dest, bytes);
 
     return NextResponse.json({
-      url: `/uploads/${filename}`,
+      url: `/api/uploads/${filename}`,
       filename,
       size: file.size,
       sourceType: 'uploaded',

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { eq, asc, desc } from 'drizzle-orm';
+import { eq, asc, desc, and } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { ensureSeeded } from '@/db/seed';
 import { expireStaleHolds } from '@/lib/booking-engine';
@@ -48,10 +48,25 @@ export async function GET(
       .where(eq(schema.bookingStatusHistory.bookingId, booking.id))
       .orderBy(asc(schema.bookingStatusHistory.createdAt));
 
+    const [latestCheckInEmail] = await db
+      .select()
+      .from(schema.notificationLogs)
+      .where(
+        and(
+          eq(schema.notificationLogs.bookingId, booking.id),
+          eq(schema.notificationLogs.channel, 'EMAIL'),
+          eq(schema.notificationLogs.eventType, 'PAYMENT_CONFIRMED_CHECKIN_EMAIL')
+        )
+      )
+      .orderBy(desc(schema.notificationLogs.id))
+      .limit(1);
+
     const settings = await getAllSiteSettings();
 
+    const customQrUrl = settings.payment.qrImageUrl?.trim() || '';
     const externalQrUrl = payment
-      ? getExternalVietQrUrl({
+      ? customQrUrl ||
+        getExternalVietQrUrl({
           bankBin: payment.bankBin,
           accountNo: payment.accountNo,
           template: settings.payment.template,
@@ -65,8 +80,21 @@ export async function GET(
       booking,
       items,
       services,
-      payment: payment ? { ...payment, externalQrUrl } : null,
+      payment: payment
+        ? {
+            ...payment,
+            externalQrUrl,
+            isCustomQr: Boolean(customQrUrl),
+          }
+        : null,
       history,
+      checkInEmail: latestCheckInEmail
+        ? {
+            status: latestCheckInEmail.status,
+            recipient: latestCheckInEmail.recipient,
+            updatedAt: latestCheckInEmail.updatedAt.toISOString(),
+          }
+        : null,
       brand: settings.brand,
       policy: settings.policy,
     });

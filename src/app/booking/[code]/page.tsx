@@ -1,6 +1,6 @@
 import React from 'react';
 import { notFound } from 'next/navigation';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { ensureSeeded } from '@/db/seed';
 import { expireStaleHolds } from '@/lib/booking-engine';
@@ -48,10 +48,25 @@ export default async function BookingStatusPage({
     .where(eq(schema.bookingStatusHistory.bookingId, booking.id))
     .orderBy(asc(schema.bookingStatusHistory.createdAt));
 
+  const [latestCheckInEmail] = await db
+    .select()
+    .from(schema.notificationLogs)
+    .where(
+      and(
+        eq(schema.notificationLogs.bookingId, booking.id),
+        eq(schema.notificationLogs.channel, 'EMAIL'),
+        eq(schema.notificationLogs.eventType, 'PAYMENT_CONFIRMED_CHECKIN_EMAIL')
+      )
+    )
+    .orderBy(desc(schema.notificationLogs.id))
+    .limit(1);
+
   const settings = await getAllSiteSettings();
 
+  const customQrUrl = settings.payment.qrImageUrl?.trim() || '';
   const externalQrUrl = payment
-    ? getExternalVietQrUrl({
+    ? customQrUrl ||
+      getExternalVietQrUrl({
         bankBin: payment.bankBin,
         accountNo: payment.accountNo,
         template: settings.payment.template,
@@ -76,6 +91,7 @@ export default async function BookingStatusPage({
           status: payment.status,
           qrImageUrl: payment.qrImageUrl,
           externalQrUrl,
+          isCustomQr: Boolean(customQrUrl),
           bankBin: payment.bankBin,
           bankName: payment.bankName,
           accountNo: payment.accountNo,
@@ -95,6 +111,13 @@ export default async function BookingStatusPage({
       note: h.note,
       createdAt: h.createdAt.toISOString(),
     })),
+    checkInEmail: latestCheckInEmail
+      ? {
+          status: latestCheckInEmail.status,
+          recipient: latestCheckInEmail.recipient,
+          updatedAt: latestCheckInEmail.updatedAt.toISOString(),
+        }
+      : null,
     brand: settings.brand,
   };
 
