@@ -12,7 +12,8 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
-import { addDays, formatDateVi, formatVnd, getTodayVnDate } from '@/lib/dates';
+import { addDays, enumerateNights, formatDateVi, formatVnd, getTodayVnDate } from '@/lib/dates';
+import { evaluateCancellationPolicy } from '@/lib/pricing';
 import type { CancellationPolicySnapshot, PolicySettingsConfig } from '@/db/schema';
 import { GuestStepperInput } from '@/components/GuestStepperInput';
 import { DateRangePicker } from '@/components/DateRangePicker';
@@ -89,6 +90,122 @@ const CONSULTATION_OPTIONS = [
   'Đặt ăn tối / tiệc bếp lửa riêng cho đoàn',
 ];
 
+const EXTRA_GUEST_FEE_PER_NIGHT = 100_000;
+
+function buildInstantPreviewQuote(params: {
+  checkInDate: string;
+  checkOutDate: string;
+  guestsCount: number;
+  rooms: BookableRoomItem[];
+  services: BookableServiceItem[];
+  roomQuantities: Record<number, number>;
+  serviceQuantities: Record<number, number>;
+  policyConfig: PolicySettingsConfig;
+}): QuoteResult | null {
+  const {
+    checkInDate,
+    checkOutDate,
+    guestsCount,
+    rooms,
+    services,
+    roomQuantities,
+    serviceQuantities,
+    policyConfig,
+  } = params;
+  const nights = enumerateNights(checkInDate, checkOutDate);
+  if (nights.length === 0) return null;
+
+  const selectedRooms = Object.entries(roomQuantities)
+    .filter(([, q]) => q > 0)
+    .map(([id, quantity]) => ({ roomId: Number(id), quantity }));
+  if (selectedRooms.length === 0) return null;
+
+  let baseRoomSubtotal = 0;
+  let roomsCount = 0;
+  let totalStandardCapacity = 0;
+  let totalMaxCapacity = 0;
+  const items: QuoteResult['items'] = [];
+
+  for (const sel of selectedRooms) {
+    const room = rooms.find((r) => r.id === sel.roomId);
+    if (!room) continue;
+    const nightlyBreakdown = nights.map((d) => ({
+      date: d,
+      price: room.baseWeekdayPrice,
+      ruleName: 'Giá niêm yết chính thức',
+      ruleType: 'WEEKDAY',
+      isHoliday: false,
+    }));
+    const unitSubtotal = nightlyBreakdown.reduce((s, n) => s + n.price, 0);
+    const subtotal = unitSubtotal * sel.quantity;
+    baseRoomSubtotal += subtotal;
+    roomsCount += sel.quantity;
+    totalStandardCapacity += room.standardCapacity * sel.quantity;
+    totalMaxCapacity += room.maxCapacity * sel.quantity;
+    items.push({
+      roomId: room.id,
+      roomName: room.name,
+      quantity: sel.quantity,
+      nightlyBreakdown,
+      unitSubtotal,
+      subtotal,
+    });
+  }
+
+  if (items.length === 0 || guestsCount > totalMaxCapacity) return null;
+
+  const extraGuestsCount = Math.max(0, guestsCount - totalStandardCapacity);
+  const extraGuestSubtotal = extraGuestsCount * EXTRA_GUEST_FEE_PER_NIGHT * nights.length;
+  const roomSubtotal = baseRoomSubtotal + extraGuestSubtotal;
+
+  let servicesSubtotal = 0;
+  const serviceDetails: QuoteResult['services'] = [];
+  for (const [idStr, qty] of Object.entries(serviceQuantities)) {
+    if (qty <= 0) continue;
+    const svc = services.find((s) => s.id === Number(idStr));
+    if (!svc) continue;
+    const subtotal = svc.price * qty;
+    servicesSubtotal += subtotal;
+    serviceDetails.push({
+      serviceId: svc.id,
+      name: svc.name,
+      unit: svc.unit,
+      unitPrice: svc.price,
+      quantity: qty,
+      subtotal,
+    });
+  }
+
+  const isWholeHouse = roomsCount >= rooms.length && rooms.length >= 4;
+  const policySnapshot = evaluateCancellationPolicy({
+    policy: policyConfig,
+    checkInDate,
+    containsHoliday: false,
+    roomsCount,
+    isWholeHouse,
+  });
+
+  return {
+    checkInDate,
+    checkOutDate,
+    nightsCount: nights.length,
+    guestsCount,
+    roomsCount,
+    isWholeHouse,
+    baseRoomSubtotal,
+    extraGuestsCount,
+    extraGuestFeePerNight: EXTRA_GUEST_FEE_PER_NIGHT,
+    extraGuestSubtotal,
+    roomSubtotal,
+    servicesSubtotal,
+    totalAmount: roomSubtotal + servicesSubtotal,
+    items,
+    services: serviceDetails,
+    policySnapshot,
+    workflowMode: 'INSTANT_PAYMENT',
+  };
+}
+
 export function RoomBookingWidget({
   rooms,
   services,
@@ -133,7 +250,18 @@ export function RoomBookingWidget({
 
   const [serviceQuantities, setServiceQuantities] = useState<Record<number, number>>({});
   const [availabilityMap, setAvailabilityMap] = useState<Record<number, number>>({});
-  const [quote, setQuote] = useState<QuoteResult | null>(null);
+  const [quote, setQuote] = useState<QuoteResult | null>(() =>
+    buildInstantPreviewQuote({
+      checkInDate,
+      checkOutDate,
+      guestsCount,
+      rooms,
+      services,
+      roomQuantities,
+      serviceQuantities: {},
+      policyConfig,
+    })
+  );
   const [quoteLoading, setQuoteLoading] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
 
@@ -570,7 +698,7 @@ export function RoomBookingWidget({
           </div>
           <div>
             <label className="block text-xs font-semibold text-[#5c5750] mb-1">
-              Email nhận xác nhận (tuỳ chọn)
+              Email nhận phiếu nhận phòng (tuỳ chọn)
             </label>
             <input
               type="email"
@@ -786,6 +914,34 @@ export function RoomBookingWidget({
           <p className="text-sm text-[#5c5750]">
             Chọn ngày nhận phòng và số phòng hợp lệ để xem báo giá chi tiết.
           </p>
+        )}
+
+        {!quote && (
+          <details className="p-3.5 rounded-lg bg-[#ebe3d5]/65 border border-black/10 text-xs">
+            <summary className="font-semibold text-[#221f1c] cursor-pointer select-none">
+              Xem chi tiết chính sách hoàn / hủy / đổi phòng tại SEEME
+            </summary>
+            <ul className="list-disc pl-4 space-y-1 text-[#3c342e] mt-2.5">
+              <li>
+                Hủy/Đổi từ đủ {policyConfig.fullRefundDaysBefore} ngày trở lên trước check-in: Hoàn
+                100% tiền phòng.
+              </li>
+              <li>
+                Hủy/Đổi từ đủ {policyConfig.partialRefundDaysBefore} ngày đến dưới{' '}
+                {policyConfig.fullRefundDaysBefore} ngày: Hoàn {policyConfig.partialRefundPercent}%
+                tiền phòng.
+              </li>
+              <li>
+                Hủy/Đổi trong vòng dưới {policyConfig.noRefundUnderDays} ngày: Không hoàn tiền
+                phòng.
+              </li>
+              <li>Lễ/Tết: Mất 100% tiền phòng, không hoàn và không đổi ngày.</li>
+              <li>
+                Khách đặt từ {policyConfig.groupRoomThreshold} phòng trở lên hoặc nguyên căn: Báo
+                hủy/đổi trước tối thiểu {policyConfig.groupMinNoticeDays} ngày.
+              </li>
+            </ul>
+          </details>
         )}
 
         <label className="flex items-start gap-2.5 text-sm text-[#221f1c] cursor-pointer pt-1">
