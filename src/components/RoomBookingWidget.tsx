@@ -582,19 +582,29 @@ export function RoomBookingWidget({
       </div>
 
       {/* 2. Extra Services Calculator */}
-      <div className="bg-white border border-black/15 rounded-xl p-5 space-y-4">
-        <div>
-          <h3 className="font-display text-xl text-[#221f1c] flex items-center gap-2">
-            <Sparkles className="w-5 h-5 text-[#8d3f28]" />
-            Dịch vụ bổ sung tại SEEME
-          </h3>
-          <p className="text-xs text-[#5c5750] mt-1">
-            Lẩu bò, gà nướng bếp lửa, than củi, bữa sáng Shan Tuyết hay thuê xe máy — chi phí được
-            cộng tự động theo công thức Tổng tiền = Tiền phòng + Dịch vụ bổ sung.
-          </p>
+      <div className="bg-white border border-black/15 rounded-xl p-5 space-y-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="font-display text-xl text-[#221f1c] flex items-center gap-2">
+              <Sparkles className="w-5 h-5 text-[#8d3f28]" />
+              Dịch vụ bổ sung tại SEEME
+            </h3>
+            <p className="text-xs text-[#5c5750] mt-1">
+              Lẩu bò, gà nướng bếp lửa, BBQ than hồng &amp; đặc sản địa phương — cộng tự động vào
+              tổng tiền.
+            </p>
+          </div>
+          <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[#faf7f1] border border-black/10 text-[#5c5750] shrink-0 tabular-nums">
+            {selectedServiceList.length > 0
+              ? `Đã chọn ${selectedServiceList.length}/${services.length}`
+              : `${services.length} món`}
+          </span>
         </div>
 
-        <div className="space-y-2.5">
+        <div
+          data-services-scroll
+          className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1.5 seeme-menu-scroll"
+        >
           {services.map((svc) => {
             const qty = serviceQuantities[svc.id] || 0;
             return (
@@ -663,6 +673,12 @@ export function RoomBookingWidget({
             );
           })}
         </div>
+
+        {services.length > 4 && (
+          <p className="text-[11px] text-[#5c5750] text-center pt-1 border-t border-black/5">
+            Cuộn trong khung để xem đủ {services.length} món lẩu, nướng BBQ và đồ uống
+          </p>
+        )}
       </div>
 
       {/* 3. Customer Info + Special Notes + Consultation */}
