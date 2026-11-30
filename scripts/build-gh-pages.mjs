@@ -321,6 +321,18 @@ const GH_DEMO_JS = `(() => {
     });
   });
 
+  // Require policy agreement checkbox before enabling booking submit button
+  document.querySelectorAll('[data-policy-checkbox]').forEach((cb) => {
+    const form = cb.closest('form');
+    const submitBtn = form ? form.querySelector('[data-booking-submit-btn]') : null;
+    if (!submitBtn) return;
+    const sync = () => {
+      submitBtn.disabled = !cb.checked;
+    };
+    sync();
+    cb.addEventListener('change', sync);
+  });
+
   // Gentle notice on static GitHub Pages booking submit
   document.querySelectorAll('form').forEach((form) => {
     form.addEventListener('submit', (e) => {

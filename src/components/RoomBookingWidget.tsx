@@ -947,6 +947,7 @@ export function RoomBookingWidget({
         <label className="flex items-start gap-2.5 text-sm text-[#221f1c] cursor-pointer pt-1">
           <input
             type="checkbox"
+            data-policy-checkbox
             checked={policyAgreed}
             onChange={(e) => setPolicyAgreed(e.target.checked)}
             className="mt-0.5 w-4 h-4 accent-[#8d3f28]"
@@ -963,8 +964,9 @@ export function RoomBookingWidget({
 
         <button
           type="submit"
-          disabled={submitting || quoteLoading || !quote}
-          className="btn btn--primary w-full py-3 text-base font-medium justify-center flex items-center gap-2 disabled:opacity-50"
+          data-booking-submit-btn
+          disabled={submitting || quoteLoading || !quote || !policyAgreed}
+          className="btn btn--primary w-full py-3 text-base font-medium justify-center flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <CheckCircle2 className="w-5 h-5" />
           {submitting
