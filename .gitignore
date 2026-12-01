@@ -12,8 +12,9 @@
 .env
 .env*.local
 
-# Local embedded PostgreSQL (PGlite) data
+# Local embedded PostgreSQL (PGlite) data & runtime user uploads
 /data/
+/public/uploads/
 
 # Local tooling & verification artifacts
 /.taste-skill/
