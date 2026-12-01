@@ -18,7 +18,14 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-echo "==> [1/7] Cap nhat he thong & cai dat tien ich co ban..."
+echo "==> [1/7] Cap nhat he thong, tao Swap 2GB (tranh thieu RAM khi build) & cai tien ich..."
+if ! swapon --show | grep -q '/swapfile'; then
+  fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
 apt-get update -y
 apt-get install -y curl git ca-certificates gnupg ufw openssl debian-keyring debian-archive-keyring apt-transport-https
 
