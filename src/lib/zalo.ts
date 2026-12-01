@@ -58,7 +58,9 @@ export async function dispatchZaloNotification(params: DispatchZaloParams) {
           ? `Rất tiếc, đơn ${params.bookingCode} không thể phục vụ trong thời gian đã chọn. ${params.note || ''} Chi tiết: ${bookingUrl}`
           : params.eventType === 'PAYMENT_CONFIRMED_GUEST'
             ? `SEEME Homestay đã nhận thanh toán ${formatVnd(params.totalAmount)} cho mã đơn ${params.bookingCode}. Hẹn đón bạn tại Lô Lô Chải!`
-            : `[SEEME] Khách ${params.customerName} (${params.bookingCode}) - ${formatVnd(params.totalAmount)} (${params.eventType})`;
+            : params.eventType === 'PAYMENT_CONFIRMED_OWNER'
+              ? `[SEEME] Khách ${params.customerName} (${params.customerPhone}) đã thanh toán ${formatVnd(params.totalAmount)} cho đơn ${params.bookingCode} (${params.roomsSummary}).`
+              : `[SEEME] Khách ${params.customerName} (${params.bookingCode}) - ${formatVnd(params.totalAmount)} (${params.eventType})`;
 
   const payloadObj = {
     bookingCode: params.bookingCode,
@@ -82,6 +84,7 @@ export async function dispatchZaloNotification(params: DispatchZaloParams) {
       eventType: params.eventType,
       recipient,
       payload: payloadObj,
+      isRead: !isOwnerEvent,
       status: accessToken ? 'UNSENT' : 'PENDING_CONFIG',
       errorMessage: accessToken
         ? null

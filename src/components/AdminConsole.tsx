@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   LayoutDashboard,
   CalendarRange,
   ClipboardList,
+  Bell,
   BedDouble,
   Utensils,
   Settings,
@@ -22,6 +23,9 @@ import {
   X,
   Mail,
   Send,
+  Volume2,
+  VolumeX,
+  CheckCheck,
 } from 'lucide-react';
 import { BrandMark } from './BrandMark';
 import { formatDateVi, formatVnd } from '@/lib/dates';
@@ -31,14 +35,28 @@ import {
   AdminServicesTab,
   AdminSettingsTab,
 } from './admin/AdminOperationsTabs';
+import {
+  AdminNotificationsTab,
+  formatRelativeTimeVi,
+  parseOwnerNotification,
+  playBookingNotificationChime,
+} from './admin/AdminNotificationsTab';
 import type {
   AdminBookingRecord,
+  AdminNotificationLog,
   AdminRoomRecord,
   AdminServiceRecord,
 } from './admin/AdminTypes';
 import type { AllSiteSettings } from '@/lib/settings';
 
-type TabId = 'dashboard' | 'calendar' | 'bookings' | 'rooms' | 'services' | 'settings';
+type TabId =
+  | 'dashboard'
+  | 'calendar'
+  | 'bookings'
+  | 'notifications'
+  | 'rooms'
+  | 'services'
+  | 'settings';
 type BookingFilterId = 'ALL' | 'AWAITING_PAYMENT' | 'CONFIRMED' | 'CLOSED';
 
 interface NavTabMeta {
@@ -70,6 +88,13 @@ const NAV_TABS: NavTabMeta[] = [
     subtitle: 'Theo dõi trạng thái thanh toán, lịch giữ phòng và ghi chú của khách',
     group: 'operations',
     icon: ClipboardList,
+  },
+  {
+    id: 'notifications',
+    label: 'Thông báo',
+    subtitle: 'Cảnh báo đơn đặt phòng mới, xác nhận chuyển khoản và âm thanh nhắc việc',
+    group: 'operations',
+    icon: Bell,
   },
   {
     id: 'rooms',
@@ -185,6 +210,16 @@ export function AdminConsole({
     confirmedRevenue: 0,
   });
   const [bookings, setBookings] = useState<AdminBookingRecord[]>([]);
+  const [notifications, setNotifications] = useState<AdminNotificationLog[]>([]);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const [bellOpen, setBellOpen] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [browserPermission, setBrowserPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >('default');
+  const [liveToastNotif, setLiveToastNotif] = useState<AdminNotificationLog | null>(null);
+  const knownNotifIdsRef = useRef<Set<number> | null>(null);
+  const baseTitleRef = useRef<string>('Hệ thống Quản trị SEEME Homestay');
   const [rooms, setRooms] = useState<AdminRoomRecord[]>([]);
   const [services, setServices] = useState<AdminServiceRecord[]>([]);
   const [settings, setSettings] = useState<AllSiteSettings | null>(null);
@@ -206,11 +241,62 @@ export function AdminConsole({
   } | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
+  const applyOwnerNotifications = useCallback(
+    (
+      incoming: AdminNotificationLog[],
+      incomingUnread: number,
+      allowNewAlert: boolean
+    ) => {
+      setNotifications(incoming);
+      setUnreadNotificationCount(incomingUnread);
+
+      if (knownNotifIdsRef.current === null) {
+        knownNotifIdsRef.current = new Set(incoming.map((n) => n.id));
+        return;
+      }
+
+      const freshUnread = incoming.filter(
+        (n) => !knownNotifIdsRef.current!.has(n.id) && !n.isRead
+      );
+      for (const n of incoming) {
+        knownNotifIdsRef.current.add(n.id);
+      }
+
+      if (allowNewAlert && freshUnread.length > 0) {
+        const newest = freshUnread[0];
+        setLiveToastNotif(newest);
+        if (soundEnabled) {
+          playBookingNotificationChime();
+        }
+        if (
+          typeof window !== 'undefined' &&
+          'Notification' in window &&
+          Notification.permission === 'granted'
+        ) {
+          const parsed = parseOwnerNotification(newest);
+          const title = parsed.isPayment
+            ? `SEEME · Đã thanh toán ${parsed.bookingCode}`
+            : `SEEME · Đơn mới ${parsed.bookingCode}`;
+          const notif = new Notification(title, {
+            body: `${parsed.customerName} (${parsed.customerPhone}) · ${formatVnd(parsed.totalAmount)}`,
+            icon: '/icon.png',
+            tag: `seemee-notif-${newest.id}`,
+          });
+          notif.onclick = () => {
+            window.focus();
+            setBellOpen(false);
+          };
+        }
+      }
+    },
+    [soundEnabled]
+  );
+
   const loadAllData = useCallback(async () => {
     if (!session) return;
     setRefreshing(true);
     try {
-      const [dRes, bRes, rRes, sRes, stRes] = await Promise.all([
+      const [dRes, bRes, rRes, sRes, stRes, nRes] = await Promise.all([
         fetch('/api/admin/dashboard', { cache: 'no-store' }),
         fetch(`/api/admin/bookings?status=ALL&q=${encodeURIComponent(searchQuery)}`, {
           cache: 'no-store',
@@ -218,6 +304,7 @@ export function AdminConsole({
         fetch('/api/admin/rooms', { cache: 'no-store' }),
         fetch('/api/admin/services', { cache: 'no-store' }),
         fetch('/api/admin/settings', { cache: 'no-store' }),
+        fetch('/api/admin/notifications', { cache: 'no-store' }),
       ]);
 
       if (dRes.status === 401) {
@@ -243,14 +330,167 @@ export function AdminConsole({
         setSettings(stJson.settings || null);
         setEnvStatus(stJson.envStatus || null);
       }
+      if (nRes.ok) {
+        const nJson = await nRes.json();
+        applyOwnerNotifications(
+          nJson.notifications || [],
+          Number(nJson.unreadCount || 0),
+          false
+        );
+      }
     } finally {
       setRefreshing(false);
     }
-  }, [session, searchQuery]);
+  }, [session, searchQuery, applyOwnerNotifications]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const savedSound = window.localStorage.getItem('seemee_admin_sound');
+    if (savedSound === 'off') setSoundEnabled(false);
+    if ('Notification' in window) {
+      setBrowserPermission(Notification.permission);
+    } else {
+      setBrowserPermission('unsupported');
+    }
+    baseTitleRef.current = document.title || 'Hệ thống Quản trị SEEME Homestay';
+  }, []);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    if (session && unreadNotificationCount > 0) {
+      document.title = `(${unreadNotificationCount}) Đơn mới · SEEME Quản trị`;
+    } else {
+      document.title = baseTitleRef.current;
+    }
+  }, [session, unreadNotificationCount]);
 
   useEffect(() => {
     void loadAllData();
   }, [loadAllData]);
+
+  // Silent 12s auto-poll + tab focus refresh so manager gets instant alerts for new bookings
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+
+    async function pollNotifications() {
+      if (!active || document.hidden) return;
+      try {
+        const res = await fetch('/api/admin/notifications', { cache: 'no-store' });
+        if (res.status === 401) {
+          setSession(null);
+          return;
+        }
+        if (!res.ok) return;
+        const json = await res.json();
+        const incoming: AdminNotificationLog[] = json.notifications || [];
+        const prevIds = knownNotifIdsRef.current;
+        const hasBrandNew =
+          prevIds !== null && incoming.some((n) => !prevIds.has(n.id) && !n.isRead);
+        applyOwnerNotifications(incoming, Number(json.unreadCount || 0), true);
+        if (hasBrandNew) {
+          void loadAllData();
+        }
+      } catch {
+        // Ignore transient offline errors during polling
+      }
+    }
+
+    const timer = window.setInterval(() => {
+      void pollNotifications();
+    }, 12_000);
+    const onVisible = () => {
+      if (!document.hidden) void pollNotifications();
+    };
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [session, applyOwnerNotifications, loadAllData]);
+
+  function handleToggleSound() {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('seemee_admin_sound', next ? 'on' : 'off');
+      }
+      if (next) playBookingNotificationChime();
+      return next;
+    });
+  }
+
+  async function handleRequestBrowserPermission() {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setBrowserPermission('unsupported');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    setBrowserPermission(perm);
+    if (perm === 'granted') {
+      new Notification('SEEME Homestay · Đã bật thông báo', {
+        body: 'Bạn sẽ nhận cảnh báo ngay khi có khách đặt phòng hoặc chuyển khoản.',
+        icon: '/icon.png',
+      });
+    }
+  }
+
+  async function handleMarkNotifRead(id: number) {
+    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
+    const res = await fetch('/api/admin/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      setUnreadNotificationCount(Number(json.unreadCount ?? 0));
+    }
+  }
+
+  async function handleMarkAllNotifsRead() {
+    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    setUnreadNotificationCount(0);
+    await fetch('/api/admin/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ markAll: true }),
+    });
+  }
+
+  async function handleOpenBookingFromNotif(notif: AdminNotificationLog) {
+    setBellOpen(false);
+    setLiveToastNotif(null);
+    if (!notif.isRead) {
+      void handleMarkNotifRead(notif.id);
+    }
+    const parsed = parseOwnerNotification(notif);
+    let match = bookings.find(
+      (b) =>
+        (notif.bookingId && b.id === notif.bookingId) ||
+        (parsed.bookingCode && b.bookingCode === parsed.bookingCode)
+    );
+    if (!match && parsed.bookingCode) {
+      const res = await fetch(
+        `/api/admin/bookings?status=ALL&q=${encodeURIComponent(parsed.bookingCode)}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const list: AdminBookingRecord[] = (await res.json()).bookings || [];
+        match = list[0];
+      }
+    }
+    if (match) {
+      setSelectedBooking(match);
+    } else if (parsed.bookingCode) {
+      setSearchQuery(parsed.bookingCode);
+      setActiveTab('bookings');
+    }
+  }
 
   useEffect(() => {
     setEmailInput(selectedBooking?.customerEmail || '');
@@ -490,6 +730,11 @@ export function AdminConsole({
             {kpis.awaitingPaymentCount}
           </span>
         )}
+        {t.id === 'notifications' && unreadNotificationCount > 0 && (
+          <span className="ml-auto text-[11px] px-2 py-0.5 rounded-full bg-red-500 text-white font-bold tabular-nums">
+            {unreadNotificationCount}
+          </span>
+        )}
       </button>
     );
   }
@@ -498,9 +743,9 @@ export function AdminConsole({
     { id: 'dashboard', shortLabel: 'Tổng quan', icon: LayoutDashboard },
     { id: 'calendar', shortLabel: 'Lịch phòng', icon: CalendarRange },
     { id: 'bookings', shortLabel: 'Đơn đặt', icon: ClipboardList },
-    { id: 'rooms', shortLabel: 'Phòng', icon: BedDouble },
+    { id: 'notifications', shortLabel: 'Thông báo', icon: Bell },
   ];
-  const isExtraTabActive = activeTab === 'services' || activeTab === 'settings';
+  const isExtraTabActive = activeTab === 'rooms' || activeTab === 'services' || activeTab === 'settings';
 
   return (
     <div className="seeme-admin min-h-screen bg-[#f6f1e7] text-[#221f1c] flex flex-col lg:flex-row">
@@ -645,7 +890,20 @@ export function AdminConsole({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 relative">
+            <button
+              type="button"
+              onClick={() => setBellOpen((o) => !o)}
+              className="admin-mobile-icon-btn relative w-9 h-9 rounded-lg flex items-center justify-center"
+              aria-label="Mở thông báo đặt phòng"
+            >
+              <Bell className="w-4 h-4" />
+              {unreadNotificationCount > 0 && (
+                <span className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                </span>
+              )}
+            </button>
             <button
               type="button"
               onClick={() => void loadAllData()}
@@ -675,17 +933,157 @@ export function AdminConsole({
             <p className="text-xs text-[#5c5750] mt-0.5 truncate">{activeTabMeta.subtitle}</p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadAllData()}
-            disabled={refreshing}
-            className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold text-[#221f1c] hover:bg-[#faf7f1] transition shrink-0"
-            aria-label="Làm mới dữ liệu"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>{refreshing ? 'Đang tải...' : 'Làm mới'}</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0 relative">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              title={soundEnabled ? 'Đang bật chuông báo đơn mới' : 'Đang tắt chuông báo đơn mới'}
+              className={`min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition ${
+                soundEnabled
+                  ? 'border-black/15 bg-white text-[#221f1c] hover:bg-[#faf7f1]'
+                  : 'border-black/10 bg-[#faf7f1] text-[#5c5750]'
+              }`}
+              aria-label={soundEnabled ? 'Tắt chuông báo đơn mới' : 'Bật chuông báo đơn mới'}
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-3.5 h-3.5 text-[#8d3f28]" />
+              ) : (
+                <VolumeX className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden xl:inline">{soundEnabled ? 'Chuông bật' : 'Chuông tắt'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setBellOpen((o) => !o)}
+              className={`min-h-[38px] relative inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                unreadNotificationCount > 0
+                  ? 'border-[#8d3f28]/45 bg-[#fff8f3] text-[#8d3f28] hover:bg-[#ffefe4]'
+                  : 'border-black/15 bg-white text-[#221f1c] hover:bg-[#faf7f1]'
+              }`}
+              aria-label="Thông báo đặt phòng"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span>Thông báo</span>
+              {unreadNotificationCount > 0 && (
+                <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  {unreadNotificationCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void loadAllData()}
+              disabled={refreshing}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-black/15 bg-white text-xs font-semibold text-[#221f1c] hover:bg-[#faf7f1] transition shrink-0"
+              aria-label="Làm mới dữ liệu"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>{refreshing ? 'Đang tải...' : 'Làm mới'}</span>
+            </button>
+          </div>
         </header>
+
+        {/* Bell Popover Dropdown (shared for Mobile & Desktop) */}
+        {bellOpen && (
+          <div
+            className="fixed inset-0 z-40"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) setBellOpen(false);
+            }}
+          >
+            <div className="fixed top-14 right-3 sm:right-6 lg:right-8 w-[min(92vw,390px)] bg-white rounded-2xl border border-black/15 shadow-2xl overflow-hidden z-50">
+              <div className="px-4 py-3 bg-[#faf7f1] border-b border-black/10 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <strong className="text-sm text-[#221f1c]">Thông báo đặt phòng</strong>
+                  {unreadNotificationCount > 0 && (
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500 text-white tabular-nums">
+                      {unreadNotificationCount} mới
+                    </span>
+                  )}
+                </div>
+                {unreadNotificationCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleMarkAllNotifsRead()}
+                    className="text-[11px] font-semibold text-[#8d3f28] hover:underline inline-flex items-center gap-1"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    Đã đọc hết
+                  </button>
+                )}
+              </div>
+
+              <div className="max-h-80 overflow-y-auto divide-y divide-black/10">
+                {notifications.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#5c5750]">
+                    Chưa có thông báo đặt phòng nào.
+                  </div>
+                ) : (
+                  notifications.slice(0, 6).map((n) => {
+                    const p = parseOwnerNotification(n);
+                    return (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => void handleOpenBookingFromNotif(n)}
+                        className={`w-full text-left px-4 py-3 hover:bg-[#faf7f1] transition flex items-start gap-2.5 ${
+                          p.isRead ? '' : 'bg-[#fffaf2]'
+                        }`}
+                      >
+                        <span
+                          className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
+                            p.isRead ? 'bg-black/15' : 'bg-[#8d3f28]'
+                          }`}
+                        />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-bold text-[#221f1c] truncate">
+                              {p.isPayment ? 'Đã thanh toán' : 'Đơn mới'} · {p.bookingCode}
+                            </span>
+                            <span className="text-[11px] text-[#5c5750] shrink-0">
+                              {formatRelativeTimeVi(p.createdAt)}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#3c342e] truncate">
+                            {p.customerName} ({p.customerPhone})
+                          </p>
+                          <div className="flex items-center justify-between text-[11px] text-[#5c5750]">
+                            <span className="truncate">{p.roomsSummary}</span>
+                            <strong className="text-[#8d3f28] shrink-0 ml-2 tabular-nums">
+                              {formatVnd(p.totalAmount)}
+                            </strong>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="px-4 py-2.5 bg-[#faf7f1] border-t border-black/10 flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBellOpen(false);
+                    setActiveTab('notifications');
+                  }}
+                  className="font-semibold text-[#8d3f28] hover:underline inline-flex items-center gap-1"
+                >
+                  Xem toàn bộ & cài đặt chuông <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBellOpen(false)}
+                  className="text-[#5c5750] hover:text-[#221f1c]"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         <main className="p-4 sm:p-6 lg:p-8 space-y-6 max-w-6xl w-full mx-auto">
           {actionMsg && (
@@ -909,6 +1307,70 @@ export function AdminConsole({
 
                 {/* Right Operational Quick Panel */}
                 <div className="w-full lg:w-80 shrink-0 space-y-4">
+                  {/* Live Booking Notifications Summary Card */}
+                  <div className="bg-white rounded-xl border border-black/10 p-5 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-lg text-[#221f1c] flex items-center gap-2">
+                        <Bell className="w-4 h-4 text-[#8d3f28]" />
+                        Thông báo mới
+                      </h2>
+                      {unreadNotificationCount > 0 && (
+                        <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-red-500 text-white tabular-nums">
+                          {unreadNotificationCount} chưa đọc
+                        </span>
+                      )}
+                    </div>
+
+                    {notifications.length === 0 ? (
+                      <p className="text-xs text-[#5c5750]">
+                        Khi có khách đặt phòng mới hoặc thanh toán VietQR, thông báo sẽ hiện ngay tại đây.
+                      </p>
+                    ) : (
+                      <div className="space-y-2">
+                        {notifications.slice(0, 4).map((n) => {
+                          const p = parseOwnerNotification(n);
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => void handleOpenBookingFromNotif(n)}
+                              className={`w-full text-left p-2.5 rounded-lg border transition text-xs space-y-0.5 ${
+                                p.isRead
+                                  ? 'bg-[#faf7f1] border-black/10 hover:border-[#8d3f28]/40'
+                                  : 'bg-[#fff8f0] border-[#8d3f28]/35 hover:border-[#8d3f28]'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="font-bold text-[#221f1c] truncate">
+                                  {!p.isRead && '● '}
+                                  {p.isPayment ? 'Đã thanh toán' : 'Đơn mới'} · {p.bookingCode}
+                                </span>
+                                <span className="text-[10.5px] text-[#5c5750] shrink-0">
+                                  {formatRelativeTimeVi(p.createdAt)}
+                                </span>
+                              </div>
+                              <div className="text-[#3c342e] truncate">
+                                {p.customerName} · {p.roomsSummary}
+                              </div>
+                              <div className="font-semibold text-[#8d3f28] tabular-nums">
+                                {formatVnd(p.totalAmount)}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('notifications')}
+                      className="w-full text-xs font-semibold text-[#8d3f28] hover:underline flex items-center justify-between pt-1"
+                    >
+                      <span>Mở trung tâm thông báo & chuông</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
                   <div className="bg-white rounded-xl border border-black/10 p-5 space-y-3.5">
                     <h2 className="font-display text-lg text-[#221f1c]">Thông tin vận hành</h2>
                     <div className="space-y-2.5 text-xs">
@@ -1170,6 +1632,21 @@ export function AdminConsole({
             </div>
           )}
 
+          {activeTab === 'notifications' && (
+            <AdminNotificationsTab
+              notifications={notifications}
+              unreadCount={unreadNotificationCount}
+              soundEnabled={soundEnabled}
+              browserPermission={browserPermission}
+              onToggleSound={handleToggleSound}
+              onTestSound={playBookingNotificationChime}
+              onRequestBrowserPermission={() => void handleRequestBrowserPermission()}
+              onOpenBookingFromNotif={(notif) => void handleOpenBookingFromNotif(notif)}
+              onMarkRead={(id) => void handleMarkNotifRead(id)}
+              onMarkAllRead={() => void handleMarkAllNotifsRead()}
+            />
+          )}
+
           {activeTab === 'rooms' && <AdminRoomsTab rooms={rooms} onReload={loadAllData} />}
           {activeTab === 'services' && (
             <AdminServicesTab services={services} onReload={loadAllData} />
@@ -1205,13 +1682,18 @@ export function AdminConsole({
                     {kpis.awaitingPaymentCount}
                   </span>
                 )}
+                {t.id === 'notifications' && unreadNotificationCount > 0 && (
+                  <span className="absolute top-1 right-2 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                    {unreadNotificationCount}
+                  </span>
+                )}
               </button>
             );
           })}
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${
+            className={`relative flex-1 min-w-0 flex flex-col items-center justify-center py-1.5 px-1 rounded-lg text-[10.5px] font-semibold transition ${
               isExtraTabActive || mobileNavOpen ? 'admin-bottom-active' : 'admin-bottom-idle'
             }`}
           >
@@ -1220,6 +1702,59 @@ export function AdminConsole({
           </button>
         </div>
       </nav>
+
+      {/* Live Floating Toast when a brand-new booking/payment notification arrives */}
+      {liveToastNotif && (() => {
+        const parsed = parseOwnerNotification(liveToastNotif);
+        return (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 lg:bottom-6 right-3 sm:right-6 z-50 w-[min(92vw,370px)] bg-[#221f1c] text-[#f6f1e7] rounded-2xl border border-white/15 shadow-2xl p-4 space-y-2.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
+                <strong className="text-xs uppercase tracking-wider text-amber-300">
+                  {parsed.isPayment ? 'Khách vừa thanh toán!' : 'Có đơn đặt phòng mới!'}
+                </strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLiveToastNotif(null)}
+                className="text-[#c2bab0] hover:text-white"
+                aria-label="Đóng thông báo nổi"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs space-y-0.5">
+              <div className="font-bold text-sm text-white">
+                {parsed.bookingCode} · {parsed.customerName}
+              </div>
+              <div className="text-[#d1c9be]">
+                {parsed.roomsSummary} · {formatVnd(parsed.totalAmount)}
+              </div>
+            </div>
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleOpenBookingFromNotif(liveToastNotif)}
+                className="px-3 py-1.5 rounded-lg bg-[#8d3f28] text-white text-xs font-semibold hover:bg-[#a64b30] transition"
+              >
+                Xem đơn ngay
+              </button>
+              <button
+                type="button"
+                onClick={() => setLiveToastNotif(null)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 text-[#e6dfd4] text-xs font-medium hover:bg-white/15"
+              >
+                Để sau
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Booking Detail & Action Modal */}
       {selectedBooking && (

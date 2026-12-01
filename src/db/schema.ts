@@ -262,6 +262,8 @@ export const notificationLogs = pgTable('notification_logs', {
   providerMessageId: text('provider_message_id'),
   errorMessage: text('error_message'),
   retryCount: integer('retry_count').notNull().default(0),
+  isRead: boolean('is_read').notNull().default(false),
+  readAt: timestamp('read_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });

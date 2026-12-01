@@ -1304,6 +1304,17 @@ export async function processPaymentWebhookEvent(params: {
       totalAmount: outcome.booking.totalAmount,
       roomsSummary: outcome.roomsSummary,
     }).catch(() => null);
+    await dispatchZaloNotification({
+      bookingId: outcome.booking.id,
+      bookingCode: outcome.booking.bookingCode,
+      eventType: 'PAYMENT_CONFIRMED_OWNER',
+      customerName: outcome.booking.customerName,
+      customerPhone: outcome.booking.customerPhone,
+      checkInDate: outcome.booking.checkInDate,
+      checkOutDate: outcome.booking.checkOutDate,
+      totalAmount: outcome.booking.totalAmount,
+      roomsSummary: outcome.roomsSummary,
+    }).catch(() => null);
     await sendCheckInConfirmationEmail(outcome.booking.id).catch(() => null);
   }
 

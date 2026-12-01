@@ -84,6 +84,8 @@ export interface AdminNotificationLog {
   providerMessageId: string | null;
   errorMessage: string | null;
   retryCount: number;
+  isRead?: boolean;
+  readAt?: string | null;
   createdAt: string;
 }
 

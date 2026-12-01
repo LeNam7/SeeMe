@@ -914,8 +914,8 @@ async function main() {
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(600);
 
-      // Cycle all 6 sidebar tabs on desktop
-      const tabPatterns = [/^Tổng quan/, /^Lịch phòng/, /^Đơn đặt/, /^Phòng & Ảnh/, /^Dịch vụ/, /^Cài đặt/];
+      // Cycle all 7 sidebar tabs on desktop + header Bell dropdown
+      const tabPatterns = [/^Tổng quan/, /^Lịch phòng/, /^Đơn đặt/, /^Thông báo/, /^Phòng & Ảnh/, /^Dịch vụ/, /^Cài đặt/];
       for (const pat of tabPatterns) {
         await page.locator('aside').first().getByRole('button', { name: pat }).click();
         await page.waitForTimeout(350);
@@ -929,10 +929,22 @@ async function main() {
         }
       }
 
+      // Test Header Bell Popover & Notification API mark-read
+      await page.getByRole('button', { name: 'Thông báo đặt phòng' }).click();
+      await page.waitForTimeout(250);
+      expect(await page.getByText('Thông báo đặt phòng').first().isVisible(), 'Bell popover did not open');
+      await page.getByRole('button', { name: 'Đóng', exact: true }).click();
+
+      const notifApiRes = await apiJson('/api/admin/notifications', { cookie: adminCookie });
+      expect(
+        notifApiRes.status === 200 && Array.isArray(notifApiRes.body.notifications),
+        `GET /api/admin/notifications failed: ${notifApiRes.status}`
+      );
+
       // Mobile 390px admin check
       await page.setViewportSize({ width: 390, height: 844 });
       await page.waitForTimeout(350);
-      for (const tabPat of [/^Tổng quan/, /^Lịch phòng/, /^Đơn đặt/, /^Phòng/]) {
+      for (const tabPat of [/^Tổng quan/, /^Lịch phòng/, /^Đơn đặt/, /^Thông báo/]) {
         await page.locator('nav').last().getByRole('button', { name: tabPat }).click();
         await page.waitForTimeout(300);
         const ov = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
@@ -942,7 +954,7 @@ async function main() {
       expect(badHttp.length === 0, `5xx responses in Admin: ${badHttp.join('; ')}`);
       expect(errs.length === 0, `Console errors in Admin: ${errs.join('; ')}`);
       await ctx.close();
-      return 'All 6 Desktop tabs + Mobile bottom nav tabs clean, 0 5xx, 0 overflow, calendar clean';
+      return 'All 7 Desktop tabs, Bell popover, Notification API & Mobile bottom nav tabs clean, 0 5xx, 0 overflow';
     });
 
     await runCase('QA-F04', 'F. Browser UI & Mobile', 'XSS payload in booking customerName safely escaped on /booking/[code] (no script execution)', async () => {

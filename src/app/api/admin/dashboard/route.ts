@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
-import { desc, inArray } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import { db, schema } from '@/db';
 import { ensureSeeded } from '@/db/seed';
 import { requireAdminApi } from '@/lib/admin-guard';
 import { expireStaleHolds, getAvailabilityForRange } from '@/lib/booking-engine';
 import { addDays, getTodayVnDate } from '@/lib/dates';
+
+const OWNER_EVENT_TYPES = ['BOOKING_CREATED_OWNER', 'PAYMENT_CONFIRMED_OWNER'];
 
 export async function GET() {
   try {
@@ -29,6 +31,23 @@ export async function GET() {
       .from(schema.notificationLogs)
       .orderBy(desc(schema.notificationLogs.createdAt))
       .limit(20);
+
+    const ownerNotifs = await db
+      .select()
+      .from(schema.notificationLogs)
+      .where(inArray(schema.notificationLogs.eventType, OWNER_EVENT_TYPES))
+      .orderBy(desc(schema.notificationLogs.createdAt))
+      .limit(25);
+
+    const unreadOwnerNotifs = await db
+      .select({ id: schema.notificationLogs.id })
+      .from(schema.notificationLogs)
+      .where(
+        and(
+          inArray(schema.notificationLogs.eventType, OWNER_EVENT_TYPES),
+          eq(schema.notificationLogs.isRead, false)
+        )
+      );
 
     const activeTodayAvail = await getAvailabilityForRange(today, addDays(today, 1));
     const totalRoomUnits = activeTodayAvail.rooms.reduce((s, r) => s + r.totalUnits, 0);
@@ -73,6 +92,8 @@ export async function GET() {
       recentBookings,
       recentPayments: allPayments.slice(0, 10),
       recentNotifications: allNotifs,
+      recentOwnerNotifications: ownerNotifs,
+      unreadNotificationCount: unreadOwnerNotifs.length,
     });
   } catch (err) {
     return NextResponse.json(
