@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { db, ensureDbSchema, schema } from '@/db';
 import { requireAdminApi } from '@/lib/admin-guard';
 
 const ALLOWED_EXT: Record<string, string> = {
@@ -10,7 +11,7 @@ const ALLOWED_EXT: Record<string, string> = {
   'image/webp': '.webp',
 };
 
-const MAX_SIZE_BYTES = 5 * 1024 * 1024;
+const MAX_SIZE_BYTES = 4 * 1024 * 1024;
 
 export async function POST(req: NextRequest) {
   try {
@@ -32,11 +33,8 @@ export async function POST(req: NextRequest) {
     }
 
     if (file.size > MAX_SIZE_BYTES) {
-      return NextResponse.json({ error: 'Dung lượng ảnh tối đa 5 MB.' }, { status: 400 });
+      return NextResponse.json({ error: 'Dung lượng ảnh tối đa 4 MB.' }, { status: 400 });
     }
-
-    const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
-    await fs.mkdir(uploadsDir, { recursive: true });
 
     const safeBase = file.name
       .replace(/\.[^.]+$/, '')
@@ -44,10 +42,36 @@ export async function POST(req: NextRequest) {
       .replace(/[^a-z0-9-_]+/g, '-')
       .slice(0, 40);
     const filename = `${Date.now()}-${safeBase || 'photo'}${ext}`;
-    const dest = path.join(uploadsDir, filename);
-
     const bytes = Buffer.from(await file.arrayBuffer());
-    await fs.writeFile(dest, bytes);
+
+    // Persist in PostgreSQL so uploads survive across Vercel Serverless instances
+    await ensureDbSchema();
+    const normalizedMime = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    await db
+      .insert(schema.uploadedMedia)
+      .values({
+        filename,
+        contentType: normalizedMime,
+        dataBase64: bytes.toString('base64'),
+        sizeBytes: bytes.length,
+      })
+      .onConflictDoUpdate({
+        target: schema.uploadedMedia.filename,
+        set: {
+          contentType: normalizedMime,
+          dataBase64: bytes.toString('base64'),
+          sizeBytes: bytes.length,
+        },
+      });
+
+    // Best-effort write to local disk (works on local dev & VPS; safely skipped on read-only serverless)
+    try {
+      const uploadsDir = path.join(process.cwd(), 'public', 'uploads');
+      await fs.mkdir(uploadsDir, { recursive: true });
+      await fs.writeFile(path.join(uploadsDir, filename), bytes);
+    } catch {
+      // Read-only filesystem (e.g. Vercel Serverless) — DB copy is authoritative
+    }
 
     return NextResponse.json({
       url: `/api/uploads/${filename}`,

@@ -241,14 +241,27 @@ CREATE TABLE IF NOT EXISTS admin_sessions (
   expires_at TIMESTAMPTZ NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+CREATE TABLE IF NOT EXISTS uploaded_media (
+  filename TEXT PRIMARY KEY,
+  content_type TEXT NOT NULL,
+  data_base64 TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 function getOrCreateDb(): AppDatabase {
   if (g.__seemeeDb) return g.__seemeeDb;
 
-  const dbUrl = process.env.DATABASE_URL?.trim();
+  const dbUrl = (process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim();
   if (dbUrl && (dbUrl.startsWith('postgres://') || dbUrl.startsWith('postgresql://'))) {
-    const pool = new Pool({ connectionString: dbUrl });
+    const pool = new Pool({
+      connectionString: dbUrl,
+      max: 5,
+      idleTimeoutMillis: 20_000,
+      connectionTimeoutMillis: 10_000,
+    });
     g.__seemeePool = pool;
     g.__seemeeDb = drizzlePg(pool, { schema });
     return g.__seemeeDb;
