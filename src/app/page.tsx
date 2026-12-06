@@ -9,6 +9,7 @@ import { PublicFooter } from '@/components/PublicFooter';
 import { AvailabilityWidget } from '@/components/AvailabilityWidget';
 import { DiningMenuSection } from '@/components/DiningMenuSection';
 import { GalleryWithLightbox, type GalleryItem } from '@/components/GalleryWithLightbox';
+import { GuestReviewsSection } from '@/components/GuestReviewsSection';
 import { SeemeFilmSection } from '@/components/SeemeFilmSection';
 import { getResponsiveImageAttrs } from '@/lib/media';
 
@@ -155,7 +156,13 @@ export default async function HomePage() {
       addressRegion: 'Hà Giang',
       addressCountry: 'VN',
     },
-    sameAs: [settings.brand.facebookUrl],
+    sameAs: [settings.brand.facebookUrl, settings.brand.googleMapsUrl],
+    aggregateRating: {
+      '@type': 'AggregateRating',
+      ratingValue: settings.brand.googleMapsRating,
+      reviewCount: settings.brand.googleMapsReviewCount,
+      bestRating: 5,
+    },
     checkinTime: settings.policy.checkInTime,
     checkoutTime: settings.policy.checkOutTime,
   };
@@ -185,7 +192,7 @@ export default async function HomePage() {
             <div className="hero-text">
               <div className="hero__text">
                 <h1 id="hero-h" className="font-display">
-                  SEEME (SI MÊ) — Nhà nhỏ dưới chân Cột cờ Lũng Cú
+                  SEEME (SI MÊ) — Tọa độ bình yên nơi địa đầu Tổ quốc
                 </h1>
                 <p className="hero__lead">
                   {settings.brand.tagline} Nếp nhà tường trình, mái ngói âm dương giữa thôn Lô Lô
@@ -214,16 +221,17 @@ export default async function HomePage() {
                   id="story-h"
                   className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#221f1c] leading-snug tracking-tight"
                 >
-                  Đặt chân tới Lô Lô Chải một lần, giữ lại hơi ấm bếp lửa cả bốn mùa
+                  Bắt đầu từ sự si mê nếp nhà tường trình và ở lại vì nhịp sống chậm bình yên
                 </h2>
                 <p className="text-[15px] sm:text-base text-[#47423c] leading-relaxed">
-                  Nằm trong lòng thôn Lô Lô Chải — ngôi làng tường trình cổ dưới chân Cột cờ Lũng
-                  Cú — SEEME giữ trọn cấu trúc nhà đất nện vàng ấm, mái ngói âm dương sẫm màu và
-                  khung cửa gỗ bản địa mở thẳng ra nương đá.
+                  Được gìn giữ từ nếp nhà tường trình truyền thống của người Lô Lô, SEEME mang đến
+                  một không gian lưu trú mộc mạc, tinh tế nhưng vẫn trọn vẹn tiện nghi giữa địa đầu
+                  Tổ quốc.
                 </p>
                 <p className="text-[15px] sm:text-base text-[#221f1c] font-medium leading-relaxed border-l-2 border-[#8d3f28]/50 pl-4 py-0.5">
-                  Ban ngày men theo triền núi đá tai mèo lên Cực Bắc; chiều về quây quần bên nồi
-                  lẩu bò, gà nướng và khoai ngô vùi than hồng giữa sân nhà nhỏ.
+                  Ban ngày rong ruổi chạm tay vào cột mốc cực Bắc; chiều về ghé hiên nhà thưởng
+                  thức hương vị trà Shan tuyết đặc trưng và tận hưởng những bữa tối ấm cúng cùng
+                  bạn bè giữa tiết trời se lạnh.
                 </p>
                 <div className="grid grid-cols-3 gap-4 pt-4 border-t border-black/10 text-sm">
                   <div>
@@ -243,8 +251,13 @@ export default async function HomePage() {
                     <span className="text-xs text-[#5c5750]">Khách / phòng</span>
                   </div>
                   <div>
-                    <strong className="block font-display text-2xl font-semibold text-[#8d3f28] tabular-nums">100%</strong>
-                    <span className="text-xs text-[#5c5750]">16 đánh giá đề xuất</span>
+                    <strong className="block font-display text-2xl font-semibold text-[#8d3f28] tabular-nums">
+                      {settings.brand.googleMapsRating.toFixed(1)}★
+                    </strong>
+                    <span className="text-xs text-[#5c5750]">
+                      {settings.brand.googleMapsReviewCount + settings.brand.facebookReviewCount}+
+                      {' '}đánh giá thực tế
+                    </span>
                   </div>
                 </div>
               </div>
@@ -281,11 +294,12 @@ export default async function HomePage() {
                 id="space-h"
                 className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#221f1c] leading-snug tracking-tight"
               >
-                Tường trình đất nện, mái ngói âm dương và hơi ấm cao nguyên
+                Mộc mạc dáng vẻ bên ngoài, ấm áp trong từng góc nhỏ
               </h2>
               <p className="text-[15px] text-[#47423c] leading-relaxed">
-                Không gian tại SEEME giữ sự giao hòa giữa chất liệu truyền thống của người Lô Lô và
-                tiện nghi giữ ấm hiện đại trong từng chi tiết nhỏ.
+                Ở SEEME, chất liệu truyền thống của người Lô Lô được giữ nguyên vẹn, khéo léo đan
+                cài cùng những tiện nghi hiện đại để mỗi khoảnh khắc nghỉ ngơi của bạn được trọn
+                vẹn và dễ chịu.
               </p>
             </div>
 
@@ -311,8 +325,10 @@ export default async function HomePage() {
                     Cảnh quan Lô Lô Chải & Cột cờ Lũng Cú
                   </h3>
                   <p className="text-sm text-[#47423c] leading-relaxed max-w-xl">
-                    Từ cửa homestay phóng tầm mắt qua những mái ngói âm dương của thôn cổ, sáng sớm
-                    đón sương luồn qua triền đá tai mèo hướng lên đỉnh Cột cờ Quốc Gia.
+                    Nép mình giữa những nếp nhà trình tường nối tiếp nhau của thôn Lô Lô Chải, từ
+                    hiên gỗ nhà SEEME, bạn có thể thu trọn vào tầm mắt vẻ trầm mặc của mái ngói âm
+                    dương cổ kính, làn sương bảng lảng mỗi sớm mai và dáng hình uy nghi của Cột cờ
+                    Lũng Cú phía xa.
                   </p>
                 </div>
               </div>
@@ -334,19 +350,33 @@ export default async function HomePage() {
                     Nội thất gỗ – đá trầm ấm & sưởi nhiệt
                   </h3>
                   <p className="text-sm text-[#47423c] leading-relaxed">
-                    Phòng nghỉ sử dụng đệm lò xo 25cm, chăn bông dày, đèn ngủ vàng dịu kết hợp điều
-                    hòa 2 chiều hoặc máy sưởi dầu và đèn sưởi nhà tắm thông minh.
+                    Không gian bên trong sử dụng tông gỗ trầm ấm kết hợp ánh đèn vàng dịu nhẹ, mang
+                    lại cảm giác thư thái ngay khi bước vào. Mỗi phòng đều trang bị đệm dày êm ái,
+                    chăn bông ấm cùng hệ thống điều hòa hai chiều, máy sưởi và đèn sưởi phòng tắm —
+                    để cái lạnh đặc trưng của Hà Giang chỉ còn ở ngoài khung cửa.
                   </p>
                 </div>
 
-                <div className="bg-[#f6f1e7] p-5 rounded-xl border border-black/10 space-y-2">
+                <div className="bg-[#f6f1e7] p-5 rounded-xl border border-black/10 space-y-3">
+                  <div className="aspect-[4/3] rounded-lg overflow-hidden bg-[#dcd0bc]">
+                    <img
+                      src="/assets/img/seeme/space-4.jpg"
+                      width={1365}
+                      height={2048}
+                      alt="Cổng đá xếp tay truyền thống và mái ngói âm dương rêu phong trước sân SEEME Homestay"
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover object-[center_58%]"
+                    />
+                  </div>
                   <h3 className="font-display text-lg font-bold text-[#221f1c]">
-                    Sân bếp lửa, quầy trà ấm & góc check-in cổng gỗ
+                    Sân bếp lửa, quầy trà ấm & góc check-in cổng đá
                   </h3>
                   <p className="text-sm text-[#47423c] leading-relaxed">
-                    Khoảng sân lát đá chung là nơi khách ngồi uống trà sữa Shan Tuyết, nhâm nhi ấm
-                    trà đất buổi chiều và quây quần nướng khoai ngô, ăn lẩu bò khi đêm Lũng Cú
-                    xuống lạnh.
+                    Khoảng sân lát đá trước hiên là nơi cả ngày dài trôi qua thật chậm: buổi chiều
+                    nhâm nhi ly trà sữa Shan Tuyết đậm vị hay ấm trà cổ thụ nóng hổi; tối đến lại
+                    rộn ràng bên bếp lửa ấm, quây quần thưởng thức bữa tối địa phương giữa cái se
+                    lạnh vùng biên.
                   </p>
                 </div>
               </div>
@@ -416,57 +446,16 @@ export default async function HomePage() {
           <DiningMenuSection services={services} hotline={settings.brand.hotline} />
         </section>
 
-        {/* SECTION 7: Verified Guest Experience */}
-        <section
-          className="section py-14 lg:py-20"
-          id="cam-nhan"
-          aria-labelledby="rev-h"
-        >
-          <div className="wrap space-y-8">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-              <div className="space-y-2 max-w-2xl">
-                <span className="text-xs uppercase tracking-[0.18em] text-[#8d3f28] font-semibold">
-                  Cảm nhận thực tế từ khách lưu trú
-                </span>
-                <h2
-                  id="rev-h"
-                  className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#221f1c] leading-snug tracking-tight"
-                >
-                  100% khách đánh giá trên Fanpage đề xuất quay lại SEEME
-                </h2>
-              </div>
-              <a
-                href={settings.brand.facebookUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-sm font-medium text-[#8d3f28] hover:underline"
-              >
-                Xem nguồn đánh giá trên Facebook Fanpage →
-              </a>
-            </div>
-
-            <div className="grid md:grid-cols-2 gap-6">
-              {reviewRows.map((rev) => (
-                <blockquote
-                  key={rev.id}
-                  className="bg-white border border-black/10 rounded-xl p-6 space-y-4"
-                >
-                  <p className="text-[#221f1c] leading-relaxed text-[15px] sm:text-base">
-                    “{rev.quote}”
-                  </p>
-                  <footer className="flex items-center justify-between text-xs text-[#47423c] pt-3 border-t border-black/10">
-                    <strong className="text-sm font-semibold text-[#221f1c] not-italic">
-                      {rev.authorName}
-                    </strong>
-                    <span>
-                      {rev.sourceLabel} · {rev.sourceDate}
-                    </span>
-                  </footer>
-                </blockquote>
-              ))}
-            </div>
-          </div>
-        </section>
+        {/* SECTION 7: Verified Guest Experience (Google Maps & Facebook Fanpage) */}
+        <GuestReviewsSection
+          reviews={reviewRows}
+          googleMapsUrl={settings.brand.googleMapsUrl}
+          facebookUrl={settings.brand.facebookUrl}
+          googleMapsRating={settings.brand.googleMapsRating}
+          googleMapsReviewCount={settings.brand.googleMapsReviewCount}
+          facebookRecommendPercent={settings.brand.facebookRecommendPercent}
+          facebookReviewCount={settings.brand.facebookReviewCount}
+        />
 
         {/* SECTION 8: Location, Transit Directions & Map */}
         <section className="section bg-[#ebe3d5] py-14 lg:py-20" id="vi-tri" aria-labelledby="loc-h">

@@ -277,8 +277,10 @@ export const siteSettings = pgTable('site_settings', {
 export const reviews = pgTable('reviews', {
   id: serial('id').primaryKey(),
   authorName: text('author_name').notNull(),
+  sourcePlatform: text('source_platform').notNull().default('FACEBOOK'), // 'FACEBOOK' | 'GOOGLE_MAPS'
   sourceLabel: text('source_label').notNull(),
   sourceDate: text('source_date').notNull(),
+  rating: integer('rating').notNull().default(5), // 1..5
   quote: text('quote').notNull(),
   isPublished: boolean('is_published').notNull().default(true),
   sortOrder: integer('sort_order').notNull().default(0),

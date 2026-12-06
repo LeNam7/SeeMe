@@ -15,6 +15,10 @@ export interface BrandSettingsConfig {
   zaloPhone: string;
   googleMapsUrl: string;
   googleMapsEmbedUrl: string;
+  googleMapsRating: number;
+  googleMapsReviewCount: number;
+  facebookRecommendPercent: number;
+  facebookReviewCount: number;
 }
 
 export interface PaymentSettingsConfig {
@@ -55,6 +59,10 @@ export const DEFAULT_BRAND_SETTINGS: BrandSettingsConfig = {
   googleMapsUrl: 'https://www.google.com/maps?cid=5885041360991933450',
   googleMapsEmbedUrl:
     'https://www.google.com/maps?cid=5885041360991933450&hl=vi&z=17&output=embed',
+  googleMapsRating: 4.8,
+  googleMapsReviewCount: 137,
+  facebookRecommendPercent: 100,
+  facebookReviewCount: 16,
 };
 
 export const DEFAULT_POLICY_SETTINGS: PolicySettingsConfig = {

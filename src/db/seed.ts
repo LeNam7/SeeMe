@@ -1,6 +1,120 @@
 import { db, ensureDbSchema, schema } from '@/db';
 import { ensureSettingDefaultsExist } from '@/lib/settings';
-import { count } from 'drizzle-orm';
+import { count, eq } from 'drizzle-orm';
+
+const GOOGLE_MAPS_SEED_REVIEWS = [
+  {
+    authorName: 'Phương Thảo Đào',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: '5 tháng trước',
+    rating: 5,
+    quote:
+      'Chủ home rất nhiệt tình và đáng yêu . Chăn gối thơm mềm . Đi cả ngày về nằm lên giường mê quá là mê . Thực sự rất thích Lô Lô . Đây là lần 2 ghé rồi nhưng có lẽ mỗi năm phải ghé đủ 4 mùa . Hẹn Lô Lô mùa xuân ngắm hoa đào nhé . Lần này lên 1 sân đầy quat đào nhưng hơi xanh nên chưa được nếm . Hihi',
+    isPublished: true,
+    sortOrder: 5,
+  },
+  {
+    authorName: 'SANSE AVL',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: '7 tháng trước',
+    rating: 5,
+    quote:
+      'Home xinh xỉu, nhiều cây xanh mát, chiếc cổng huyền thoại. Bạn quản gia người Lô Lô dễ thương. Mình checkin sớm bạn hỗ trợ nhiệt tình.',
+    isPublished: true,
+    sortOrder: 6,
+  },
+  {
+    authorName: 'QUY NGUYEN',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: '11 tháng trước',
+    rating: 5,
+    quote:
+      'Mấy con vịt ở HN lên HG gặp đúng ngày vừa lạnh vừa mưa, may có quả home có điều hoà 2 chiều ấm áp, nhà decor góc nào cũng xinh, mọi thứ vừa vặn, nếu đi lại chắc chắn vẫn ở đây',
+    isPublished: true,
+    sortOrder: 7,
+  },
+  {
+    authorName: 'Kien Nguyen Trung',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: '11 tháng trước',
+    rating: 5,
+    quote:
+      '1 ngôi nhà trình tường nguyên bản, ngay giữa trung tâm làng, nằm trên trục chính có cây Hồng rất hót, dường như là 1 trong số ít home là nhà trình tường ở Lô Lô Chải',
+    isPublished: true,
+    sortOrder: 8,
+  },
+  {
+    authorName: 'Thùy Chi',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: 'một năm trước',
+    rating: 5,
+    quote:
+      'Home xinh, vị trí đẹp, phục vụ lẩu gà đen ăn tối ngon cực kì. Phòng mình còn nhận được quà tặng của home là 2 khăn chít đầu rất đặc trưng của phụ nữ dân tộc vùng cao. Đối diện home là cafe SEEME luôn, rất nhiều góc check in. Home có cây hồng cực kỳ sai quả, hồng thiệt nha ko phải quả giả nhé. Xung quang cũng rất nhiều quán ăn sáng, quán bánh ăn nhẹ, ăn vặt và các quán cafe signature (như Cafe Cực Bắc), rất thuận tiện để di chuyển qua các điểm này.',
+    isPublished: true,
+    sortOrder: 9,
+  },
+  {
+    authorName: 'lanthuong nguyen',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: 'một năm trước',
+    rating: 5,
+    quote:
+      'Phòng Mộc Miên mà mình book siêu đẹp, bạn nhân viên rất đáng yêu, hỗ trợ team mình rất nhiệt tình, bọn mình rất bất ngờ vì book được phòng vừa rẻ, vừa đẹp, lại có cả cây hồng nổi tiếng ở làng, home còn chuẩn bị cả món quà chào mừng và free ngâm chân nữa. Ngoài ra home cũng có trà và lẩu gà đen rất ngon. Nếu có dịp quay lại mình nhất định sẽ lưu trú tại seeme lần nữa.',
+    isPublished: true,
+    sortOrder: 10,
+  },
+  {
+    authorName: 'Đại Joo',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: 'một năm trước',
+    rating: 5,
+    quote:
+      'Một trải nghiệm đáng nhớ đến từ Lang Lô Lô Chải, chúng tôi có kì nghỉ tại Home Stay Seeme, đúng như cái tên sau chuyến đi này tôi và bạn bè đã si mê Làng cổ tích này. Cảnh vật như trong một câu chuyện cổ tích. Nhân viên phục vụ rất tận tâm, phải nhấn mạnh là tận tâm vì bạn nữ nhân viên người dân tộc địa phương không cho chúng tôi phải bận tâm điều gì, họ sẽ hỗ trợ bạn ngay khi được yêu cầu. Trải nghiệm ngâm chân nước lá vào cuối ngày là một trải nghiệm đáng nhớ sau một hành trình dài lên tới đây, mọi mệt mỏi như tan biến ngay khoảng khắc chúng tôi ngâm chân nước lá. Ngày hôm sau còn được tặng kèm khăn thổ cẩm. Và tất cả hai điều đó đã bao gồm trong giá phòng, thật tuyệt vời. Nhất định sẽ quay lại nơi này. Cám ơn Seeme và Lô Lô Chải ✨',
+    isPublished: true,
+    sortOrder: 11,
+  },
+  {
+    authorName: 'Tuấn Khuất Đình',
+    sourcePlatform: 'GOOGLE_MAPS',
+    sourceLabel: 'Đánh giá trên Google Maps',
+    sourceDate: 'một năm trước',
+    rating: 5,
+    quote:
+      'Homestay decor cực kỳ đẹp và xinh. Không gian rộng rãi, có 1 phòng to có sức chứa tầm 6-8 người, cực kỳ phù hợp cho các gia đình muốn thuê. Lẩu ở đây cũng siêu ngon. Bạn nhân viên cực kỳ niềm nở và thân thiện, còn phụ tụi mình xếp hành lý nữa.',
+    isPublished: true,
+    sortOrder: 12,
+  },
+];
+
+async function ensureGoogleMapsReviewsSeeded(): Promise<void> {
+  const markerKey = 'reviews_google_maps_seeded_v1';
+  const existingMarker = await db
+    .select()
+    .from(schema.siteSettings)
+    .where(eq(schema.siteSettings.key, markerKey));
+  if (existingMarker.length > 0) return;
+
+  const [{ value: gmapsCount }] = await db
+    .select({ value: count() })
+    .from(schema.reviews)
+    .where(eq(schema.reviews.sourcePlatform, 'GOOGLE_MAPS'));
+
+  if (Number(gmapsCount) === 0) {
+    await db.insert(schema.reviews).values(GOOGLE_MAPS_SEED_REVIEWS);
+  }
+
+  await db
+    .insert(schema.siteSettings)
+    .values({ key: markerKey, value: { seededAt: new Date().toISOString() } })
+    .onConflictDoNothing();
+}
 
 let seedPromise: Promise<void> | null = null;
 
@@ -11,7 +125,10 @@ export async function ensureSeeded(): Promise<void> {
       await ensureSettingDefaultsExist();
 
       const [{ value: roomCount }] = await db.select({ value: count() }).from(schema.rooms);
-      if (Number(roomCount) > 0) return;
+      if (Number(roomCount) > 0) {
+        await ensureGoogleMapsReviewsSeeded();
+        return;
+      }
 
       const roomsData = [
         {
@@ -602,12 +719,14 @@ export async function ensureSeeded(): Promise<void> {
         },
       ]);
 
-      // Seed Verified Guest Reviews (verbatim from Fanpage evidence)
+      // Seed Verified Guest Reviews (verbatim from Fanpage + Google Maps evidence)
       await db.insert(schema.reviews).values([
         {
           authorName: 'Thảo Nguyễn',
+          sourcePlatform: 'FACEBOOK',
           sourceLabel: 'Đánh giá công khai trên Facebook Fanpage',
           sourceDate: '9 tháng 5',
+          rating: 5,
           quote:
             'Home sạch sẽ, phòng ấm áp, có cả mùng ngủ. Nhân viên rất nhiệt tình và chu đáo. Mình lựa chọn ăn tối tại home luôn. Đồ ăn ngon vừa khẩu vị. Nếu có quay lại lô lô nhất định sẽ lựa chọn seemee đầu tiên ❤️ Vì đã si mê 🥰',
           isPublished: true,
@@ -615,8 +734,10 @@ export async function ensureSeeded(): Promise<void> {
         },
         {
           authorName: 'Huyền Thanh Trần',
+          sourcePlatform: 'FACEBOOK',
           sourceLabel: 'Đánh giá công khai trên Facebook Fanpage',
           sourceDate: '29 tháng 10, 2025',
+          rating: 5,
           quote:
             'Đến 1 lần luỵ mãi, thích cái cách bài trí của home, thích cửa lối vào. Hy vọng có duyên gặp lại vào 1 ngày gần nhất.',
           isPublished: true,
@@ -624,8 +745,10 @@ export async function ensureSeeded(): Promise<void> {
         },
         {
           authorName: 'Minh Giang',
+          sourcePlatform: 'FACEBOOK',
           sourceLabel: 'Đánh giá công khai trên Facebook Fanpage',
           sourceDate: '10 tháng 3, 2024',
+          rating: 5,
           quote:
             'Buổi tối bên bếp lửa nướng khoai ngô, ăn lẩu bò, gà nướng thật sự là trải nghiệm k thể quên khi lần đầu đi Lô lô chải lại may mắn đc ở tại Seeme homestay',
           isPublished: true,
@@ -633,13 +756,16 @@ export async function ensureSeeded(): Promise<void> {
         },
         {
           authorName: 'Nguyễn Liêm',
+          sourcePlatform: 'FACEBOOK',
           sourceLabel: 'Đánh giá công khai trên Facebook Fanpage',
           sourceDate: '9 tháng 5',
+          rating: 5,
           quote: 'Khi có dịp nhất định sẽ quay lại Homestay SEEME này!',
           isPublished: true,
           sortOrder: 4,
         },
       ]);
+      await ensureGoogleMapsReviewsSeeded();
 
       // Seed Official Holiday Pricing Rule (+200,000 VND / room / night)
       await db.insert(schema.pricingRules).values([

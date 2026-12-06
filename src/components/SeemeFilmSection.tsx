@@ -135,14 +135,14 @@ export function SeemeFilmSection() {
               id="film-h"
               className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#f6f1e7] leading-snug tracking-tight"
             >
-              Chạm vào nhịp sống bình yên tại SEEME Homestay
+              Dạo một vòng SEEME qua những khung hình chân thực nhất
             </h2>
           </div>
 
           <div className="lg:col-span-5 space-y-2.5 lg:text-right">
             <p className="text-sm sm:text-[15px] text-[#cdc5b9] leading-relaxed">
-              Từ toàn cảnh những mái ngói âm dương thôn cổ Lô Lô Chải đến nếp nhà trình tường ấm
-              đèn — mời bạn dạo một vòng quanh SEEME trước chuyến đi lên Cực Bắc.
+              Dạo qua khoảng sân đá, góc quầy trà ấm và những căn phòng gỗ mộc — cùng ngắm nhìn một
+              SEEME chân thực nhất trước khi bạn đặt chân tới cực Bắc.
             </p>
             <div className="inline-flex flex-wrap items-center gap-3 text-xs text-[#b5aca0] font-semibold">
               <span className="inline-flex items-center gap-1.5">

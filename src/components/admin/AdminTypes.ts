@@ -160,3 +160,15 @@ export interface AdminCustomerRecord {
   totalSpent: number;
   lastStayDate: string | null;
 }
+
+export interface AdminReviewRecord {
+  id: number;
+  authorName: string;
+  sourcePlatform: 'GOOGLE_MAPS' | 'FACEBOOK' | string;
+  sourceLabel: string;
+  sourceDate: string;
+  rating: number;
+  quote: string;
+  isPublished: boolean;
+  sortOrder: number;
+}

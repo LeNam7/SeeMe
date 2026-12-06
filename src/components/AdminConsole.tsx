@@ -9,6 +9,7 @@ import {
   Bell,
   BedDouble,
   Utensils,
+  MessageSquareQuote,
   Settings,
   LogOut,
   CheckCircle2,
@@ -41,9 +42,11 @@ import {
   parseOwnerNotification,
   playBookingNotificationChime,
 } from './admin/AdminNotificationsTab';
+import { AdminReviewsTab } from './admin/AdminReviewsTab';
 import type {
   AdminBookingRecord,
   AdminNotificationLog,
+  AdminReviewRecord,
   AdminRoomRecord,
   AdminServiceRecord,
 } from './admin/AdminTypes';
@@ -56,6 +59,7 @@ type TabId =
   | 'notifications'
   | 'rooms'
   | 'services'
+  | 'reviews'
   | 'settings';
 type BookingFilterId = 'ALL' | 'AWAITING_PAYMENT' | 'CONFIRMED' | 'CLOSED';
 
@@ -109,6 +113,13 @@ const NAV_TABS: NavTabMeta[] = [
     subtitle: 'Quản lý bảng giá và trạng thái mở đặt lẩu, BBQ, thuê xe',
     group: 'homestay',
     icon: Utensils,
+  },
+  {
+    id: 'reviews',
+    label: 'Đánh giá',
+    subtitle: 'Quản lý đánh giá khách hàng từ Google Maps và Facebook Fanpage',
+    group: 'homestay',
+    icon: MessageSquareQuote,
   },
   {
     id: 'settings',
@@ -222,6 +233,7 @@ export function AdminConsole({
   const baseTitleRef = useRef<string>('Hệ thống Quản trị SEEME Homestay');
   const [rooms, setRooms] = useState<AdminRoomRecord[]>([]);
   const [services, setServices] = useState<AdminServiceRecord[]>([]);
+  const [reviews, setReviews] = useState<AdminReviewRecord[]>([]);
   const [settings, setSettings] = useState<AllSiteSettings | null>(null);
   const [envStatus, setEnvStatus] = useState<{
     emailConfigured?: boolean;
@@ -296,13 +308,14 @@ export function AdminConsole({
     if (!session) return;
     setRefreshing(true);
     try {
-      const [dRes, bRes, rRes, sRes, stRes, nRes] = await Promise.all([
+      const [dRes, bRes, rRes, sRes, revRes, stRes, nRes] = await Promise.all([
         fetch('/api/admin/dashboard', { cache: 'no-store' }),
         fetch(`/api/admin/bookings?status=ALL&q=${encodeURIComponent(searchQuery)}`, {
           cache: 'no-store',
         }),
         fetch('/api/admin/rooms', { cache: 'no-store' }),
         fetch('/api/admin/services', { cache: 'no-store' }),
+        fetch('/api/admin/reviews', { cache: 'no-store' }),
         fetch('/api/admin/settings', { cache: 'no-store' }),
         fetch('/api/admin/notifications', { cache: 'no-store' }),
       ]);
@@ -325,6 +338,7 @@ export function AdminConsole({
       }
       if (rRes.ok) setRooms((await rRes.json()).rooms || []);
       if (sRes.ok) setServices((await sRes.json()).services || []);
+      if (revRes.ok) setReviews((await revRes.json()).reviews || []);
       if (stRes.ok) {
         const stJson = await stRes.json();
         setSettings(stJson.settings || null);
@@ -745,7 +759,11 @@ export function AdminConsole({
     { id: 'bookings', shortLabel: 'Đơn đặt', icon: ClipboardList },
     { id: 'notifications', shortLabel: 'Thông báo', icon: Bell },
   ];
-  const isExtraTabActive = activeTab === 'rooms' || activeTab === 'services' || activeTab === 'settings';
+  const isExtraTabActive =
+    activeTab === 'rooms' ||
+    activeTab === 'services' ||
+    activeTab === 'reviews' ||
+    activeTab === 'settings';
 
   return (
     <div className="seeme-admin min-h-screen bg-[#f6f1e7] text-[#221f1c] flex flex-col lg:flex-row">
@@ -1650,6 +1668,9 @@ export function AdminConsole({
           {activeTab === 'rooms' && <AdminRoomsTab rooms={rooms} onReload={loadAllData} />}
           {activeTab === 'services' && (
             <AdminServicesTab services={services} onReload={loadAllData} />
+          )}
+          {activeTab === 'reviews' && (
+            <AdminReviewsTab reviews={reviews} settings={settings} onReload={loadAllData} />
           )}
           {activeTab === 'settings' && settings && (
             <AdminSettingsTab settings={settings} envStatus={envStatus} onReload={loadAllData} />
