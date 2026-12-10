@@ -11,6 +11,7 @@ import { DiningMenuSection } from '@/components/DiningMenuSection';
 import { GalleryWithLightbox, type GalleryItem } from '@/components/GalleryWithLightbox';
 import { GuestReviewsSection } from '@/components/GuestReviewsSection';
 import { SeemeFilmSection } from '@/components/SeemeFilmSection';
+import { LIBRARY_PHOTOS, LIBRARY_VIDEOS } from '@/data/libraryMedia';
 import { getResponsiveImageAttrs } from '@/lib/media';
 
 export const dynamic = 'force-dynamic';
@@ -394,18 +395,23 @@ export default async function HomePage() {
           aria-labelledby="gal-h"
         >
           <div className="wrap space-y-8">
-            <div className="max-w-2xl space-y-2">
-              <span className="seeme-badge">Bộ sưu tập hình ảnh</span>
-              <h2
-                id="gal-h"
-                className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#221f1c] leading-snug tracking-tight"
-              >
-                Cao nguyên đá, nếp nhà trình tường và góc nghỉ bình yên
-              </h2>
-              <p className="text-sm text-[#47423c]">
-                Bấm vào từng ảnh để xem kích thước toàn màn hình. Toàn bộ ảnh được chụp thực tế tại
-                SEEME Homestay, thôn Lô Lô Chải.
-              </p>
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="max-w-2xl space-y-2">
+                <span className="seeme-badge">Bộ sưu tập hình ảnh</span>
+                <h2
+                  id="gal-h"
+                  className="font-display text-2xl sm:text-3xl lg:text-[36px] font-extrabold text-[#221f1c] leading-snug tracking-tight"
+                >
+                  Cao nguyên đá, nếp nhà trình tường và góc nghỉ bình yên
+                </h2>
+                <p className="text-sm text-[#47423c]">
+                  Bấm vào từng ảnh để xem kích thước toàn màn hình. Toàn bộ ảnh được chụp thực tế
+                  tại SEEME Homestay, thôn Lô Lô Chải.
+                </p>
+              </div>
+              <Link href="/thu-vien?tab=anh" className="btn btn--secondary shrink-0">
+                Xem trọn bộ {LIBRARY_PHOTOS.length} ảnh &amp; {LIBRARY_VIDEOS.length} video →
+              </Link>
             </div>
             <GalleryWithLightbox items={GALLERY_ITEMS} />
           </div>

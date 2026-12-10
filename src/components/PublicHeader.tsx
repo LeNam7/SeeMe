@@ -159,6 +159,16 @@ export function PublicHeader({
               )}
             </div>
           ))}
+          <div className="nav__item">
+            <Link
+              className={`nav__link whitespace-nowrap ${
+                pathname === '/thu-vien' ? 'text-[#8d3f28] font-bold' : ''
+              }`}
+              href="/thu-vien"
+            >
+              Thư viện
+            </Link>
+          </div>
         </nav>
 
         <div className="nav__actions hidden sm:flex">
@@ -223,6 +233,9 @@ export function PublicHeader({
                 </Link>
               )
             )}
+            <Link href="/thu-vien" onClick={() => setMenuOpen(false)} className="py-1.5 font-semibold text-[#8d3f28]">
+              Thư viện Video &amp; Ảnh
+            </Link>
             <Link href="/terms" onClick={() => setMenuOpen(false)} className="py-1.5">
               Chính sách hoàn/hủy
             </Link>

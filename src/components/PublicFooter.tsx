@@ -115,6 +115,11 @@ export function PublicFooter({ brand }: { brand: BrandSettingsConfig }) {
                 </Link>
               </li>
               <li>
+                <Link href="/thu-vien" className="hover:text-white">
+                  Thư viện Video &amp; Ảnh thực tế
+                </Link>
+              </li>
+              <li>
                 <Link href="/admin" className="hover:text-white">
                   Cổng quản lý Homestay
                 </Link>
