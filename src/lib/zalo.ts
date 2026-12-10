@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { db, ensureDbSchema, schema } from '@/db';
 import { formatDateVi, formatVnd } from './dates';
 import { getAllSiteSettings } from './settings';
+import { sendOwnerPushNotification } from './web-push';
 
 export type ZaloEventType =
   | 'BOOKING_CREATED_OWNER'
@@ -91,6 +92,25 @@ export async function dispatchZaloNotification(params: DispatchZaloParams) {
         : 'Chưa cấu hình ZALO_OA_ACCESS_TOKEN. Nhật ký đã lưu để nhân viên liên hệ qua Zalo cá nhân hoặc kích hoạt OA.',
     })
     .returning();
+
+  // Fire background Web Push notifications to all subscribed owner devices (iPhone PWA / Android / Desktop)
+  if (isOwnerEvent) {
+    const pushTitle =
+      params.eventType === 'PAYMENT_CONFIRMED_OWNER'
+        ? `SEEME · Đã thanh toán ${params.bookingCode}`
+        : `SEEME · Đơn đặt mới ${params.bookingCode}`;
+    const pushBody = `${params.customerName} (${params.customerPhone}) · ${params.roomsSummary} · ${formatDateVi(
+      params.checkInDate
+    )}–${formatDateVi(params.checkOutDate)} · ${formatVnd(params.totalAmount)}`;
+
+    await sendOwnerPushNotification({
+      title: pushTitle,
+      body: pushBody,
+      url: `/admin?booking=${encodeURIComponent(params.bookingCode)}`,
+      tag: `seemee-${params.eventType.toLowerCase()}-${params.bookingCode}`,
+      bookingCode: params.bookingCode,
+    }).catch(() => null);
+  }
 
   if (!accessToken) {
     return createdLog;

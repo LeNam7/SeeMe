@@ -1,0 +1,26 @@
+{
+  "name": "SEEME Homestay · Quản trị",
+  "short_name": "SEEME Admin",
+  "description": "Cổng quản lý đặt phòng, lịch trống và nhận thông báo đơn mới tức thì cho SEEME Homestay Lô Lô Chải.",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f6f1e7",
+  "theme_color": "#221f1c",
+  "lang": "vi",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

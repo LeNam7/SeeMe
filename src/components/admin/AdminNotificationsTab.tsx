@@ -10,6 +10,8 @@ import {
   ClipboardPlus,
   MessageCircle,
   Phone,
+  Smartphone,
+  Send,
   Volume2,
   VolumeX,
   Eye,
@@ -103,14 +105,29 @@ export function playBookingNotificationChime(): void {
   }
 }
 
+export interface WebPushUiState {
+  supported: boolean;
+  isIosNonStandalone: boolean;
+  subscribed: boolean;
+  subscribedCount: number;
+  busy: boolean;
+  testing: boolean;
+  feedback: string | null;
+  error: string | null;
+}
+
 export function AdminNotificationsTab({
   notifications,
   unreadCount,
   soundEnabled,
   browserPermission,
+  webPush,
   onToggleSound,
   onTestSound,
   onRequestBrowserPermission,
+  onEnableWebPush,
+  onDisableWebPush,
+  onTestWebPush,
   onOpenBookingFromNotif,
   onMarkRead,
   onMarkAllRead,
@@ -119,9 +136,13 @@ export function AdminNotificationsTab({
   unreadCount: number;
   soundEnabled: boolean;
   browserPermission: NotificationPermission | 'unsupported';
+  webPush: WebPushUiState;
   onToggleSound: () => void;
   onTestSound: () => void;
   onRequestBrowserPermission: () => void;
+  onEnableWebPush: () => void;
+  onDisableWebPush: () => void;
+  onTestWebPush: () => void;
   onOpenBookingFromNotif: (notif: AdminNotificationLog) => void;
   onMarkRead: (id: number) => void;
   onMarkAllRead: () => void;
@@ -237,6 +258,122 @@ export function AdminNotificationsTab({
                 Đã kích hoạt
               </span>
             )}
+          </div>
+        </div>
+
+        {/* Background Web Push (PWA Lock-Screen Notifications for iPhone & Android) */}
+        <div className="p-3.5 sm:p-4 rounded-xl bg-[#faf7f1] border border-[#8d3f28]/25 space-y-3 text-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Smartphone
+                className={`w-4 h-4 mt-0.5 shrink-0 ${
+                  webPush.subscribed ? 'text-emerald-700' : 'text-[#8d3f28]'
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong className="text-[#221f1c] text-[13px]">
+                    Thông báo đẩy chạy nền trên điện thoại (PWA Web Push)
+                  </strong>
+                  {webPush.subscribed ? (
+                    <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold text-[10px]">
+                      Đang bật trên máy này
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-semibold text-[10px]">
+                      Chưa bật trên máy này
+                    </span>
+                  )}
+                  {webPush.subscribedCount > 0 && (
+                    <span className="text-[11px] text-[#5c5750]">
+                      ({webPush.subscribedCount} thiết bị đã kết nối)
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-[#5c5750] mt-0.5 leading-relaxed">
+                  Nhận thông báo ngay cả khi <strong>khóa màn hình hoặc đóng trình duyệt</strong> mỗi khi có khách đặt phòng mới hoặc chuyển khoản.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {!webPush.subscribed ? (
+                <button
+                  type="button"
+                  disabled={webPush.busy || !webPush.supported || webPush.isIosNonStandalone}
+                  onClick={onEnableWebPush}
+                  className="btn btn--primary text-xs py-2 px-3.5 disabled:opacity-50"
+                  data-enable-web-push
+                >
+                  {webPush.busy ? 'Đang kết nối...' : 'Bật thông báo đẩy nền'}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={webPush.testing}
+                    onClick={onTestWebPush}
+                    className="btn btn--primary text-xs py-1.5 px-3 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    data-test-web-push
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {webPush.testing ? 'Đang gửi...' : 'Gửi thử Push về máy'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={webPush.busy}
+                    onClick={onDisableWebPush}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-black/15 font-medium text-[#5c5750] hover:text-red-700 hover:border-red-300"
+                  >
+                    Tắt trên máy này
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {webPush.isIosNonStandalone && (
+            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-950 text-[11px] leading-relaxed">
+              <strong>Hướng dẫn riêng cho iPhone (iOS 16.4+):</strong> Safari chỉ bật thông báo đẩy sau khi cài trang quản trị thành ứng dụng trên màn hình chính.
+              <ol className="list-decimal pl-4 mt-1 space-y-0.5">
+                <li>
+                  Bấm biểu tượng <strong>Chia sẻ (□↑)</strong> ở thanh dưới cùng Safari.
+                </li>
+                <li>
+                  Chọn <strong>Thêm vào MH chính (Add to Home Screen)</strong> → bấm <strong>Thêm</strong>.
+                </li>
+                <li>
+                  Mở ứng dụng <strong>SEEME Admin</strong> vừa tạo từ màn hình chính → vào lại mục này và bấm <strong>Bật thông báo đẩy nền</strong>.
+                </li>
+              </ol>
+            </div>
+          )}
+
+          {!webPush.isIosNonStandalone && !webPush.supported && (
+            <div className="p-2.5 rounded-lg bg-black/5 text-[#47423c] text-[11px]">
+              Trình duyệt này chưa hỗ trợ Web Push nền hoặc trang chưa chạy qua HTTPS (hãy mở bằng link <strong>https://seemehomestay.vn/admin</strong> trên điện thoại).
+            </div>
+          )}
+
+          {webPush.feedback && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] font-medium">
+              {webPush.feedback}
+            </div>
+          )}
+
+          {webPush.error && (
+            <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[11px] font-medium">
+              {webPush.error}
+            </div>
+          )}
+
+          <div className="text-[11px] text-[#5c5750] pt-1 border-t border-black/10 flex flex-wrap gap-x-4 gap-y-1">
+            <span>
+              <strong>Android (Chrome):</strong> Mở <code className="text-[#221f1c]">seemehomestay.vn/admin</code> → bấm <strong>Bật thông báo đẩy nền</strong> (có thể chọn <em>Cài đặt ứng dụng</em> ở menu ⋮).
+            </span>
+            <span>
+              <strong>iPhone (Safari):</strong> Bấm <strong>Chia sẻ → Thêm vào MH chính</strong> trước, rồi mở app <strong>SEEME Admin</strong> để bật.
+            </span>
           </div>
         </div>
       </div>

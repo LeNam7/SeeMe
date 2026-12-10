@@ -41,6 +41,7 @@ import {
   formatRelativeTimeVi,
   parseOwnerNotification,
   playBookingNotificationChime,
+  type WebPushUiState,
 } from './admin/AdminNotificationsTab';
 import { AdminReviewsTab } from './admin/AdminReviewsTab';
 import type {
@@ -228,6 +229,17 @@ export function AdminConsole({
   const [browserPermission, setBrowserPermission] = useState<
     NotificationPermission | 'unsupported'
   >('default');
+  const [webPush, setWebPush] = useState<WebPushUiState>({
+    supported: false,
+    isIosNonStandalone: false,
+    subscribed: false,
+    subscribedCount: 0,
+    busy: false,
+    testing: false,
+    feedback: null,
+    error: null,
+  });
+  const pushEndpointRef = useRef<string | null>(null);
   const [liveToastNotif, setLiveToastNotif] = useState<AdminNotificationLog | null>(null);
   const knownNotifIdsRef = useRef<Set<number> | null>(null);
   const baseTitleRef = useRef<string>('Hệ thống Quản trị SEEME Homestay');
@@ -281,6 +293,7 @@ export function AdminConsole({
           playBookingNotificationChime();
         }
         if (
+          !pushEndpointRef.current &&
           typeof window !== 'undefined' &&
           'Notification' in window &&
           Notification.permission === 'granted'
@@ -291,7 +304,7 @@ export function AdminConsole({
             : `SEEME · Đơn mới ${parsed.bookingCode}`;
           const notif = new Notification(title, {
             body: `${parsed.customerName} (${parsed.customerPhone}) · ${formatVnd(parsed.totalAmount)}`,
-            icon: '/icon.png',
+            icon: '/icons/icon-192.png',
             tag: `seemee-notif-${newest.id}`,
           });
           notif.onclick = () => {
@@ -382,6 +395,103 @@ export function AdminConsole({
     void loadAllData();
   }, [loadAllData]);
 
+  // Register Service Worker & inspect existing Web Push subscription when admin is logged in
+  useEffect(() => {
+    if (!session || typeof window === 'undefined') return;
+    let cancelled = false;
+
+    async function initWebPushState() {
+      const ua = navigator.userAgent || '';
+      const isIos = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      const isStandalone =
+        window.matchMedia('(display-mode: standalone)').matches ||
+        Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+      const isIosNonStandalone = isIos && !isStandalone;
+      const supported =
+        window.isSecureContext &&
+        'serviceWorker' in navigator &&
+        'PushManager' in window &&
+        'Notification' in window;
+
+      let subscribedCount = 0;
+      try {
+        const res = await fetch('/api/admin/push', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          subscribedCount = Number(json.subscribedCount || 0);
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+
+      if (!supported) {
+        if (!cancelled) {
+          setWebPush((prev) => ({
+            ...prev,
+            supported: false,
+            isIosNonStandalone,
+            subscribed: false,
+            subscribedCount,
+          }));
+        }
+        return;
+      }
+
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const existingSub = await reg.pushManager.getSubscription();
+        if (existingSub) {
+          pushEndpointRef.current = existingSub.endpoint;
+          // Keep server DB synced seamlessly if device is already subscribed
+          const subJson = existingSub.toJSON();
+          if (subJson.endpoint && subJson.keys?.p256dh && subJson.keys?.auth) {
+            const syncRes = await fetch('/api/admin/push', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                endpoint: subJson.endpoint,
+                keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+                deviceLabel: isIos ? 'iPhone / iPad PWA' : /Android/i.test(ua) ? 'Android Chrome' : 'Máy tính',
+              }),
+            }).catch(() => null);
+            if (syncRes && syncRes.ok) {
+              const syncData = await syncRes.json().catch(() => null);
+              if (syncData && typeof syncData.subscribedCount === 'number') {
+                subscribedCount = syncData.subscribedCount;
+              }
+            }
+          }
+        } else {
+          pushEndpointRef.current = null;
+        }
+
+        if (!cancelled) {
+          setWebPush((prev) => ({
+            ...prev,
+            supported: true,
+            isIosNonStandalone,
+            subscribed: Boolean(existingSub),
+            subscribedCount,
+          }));
+        }
+      } catch {
+        if (!cancelled) {
+          setWebPush((prev) => ({
+            ...prev,
+            supported: false,
+            isIosNonStandalone,
+            subscribedCount,
+          }));
+        }
+      }
+    }
+
+    void initWebPushState();
+    return () => {
+      cancelled = true;
+    };
+  }, [session]);
+
   // Silent 12s auto-poll + tab focus refresh so manager gets instant alerts for new bookings
   useEffect(() => {
     if (!session) return;
@@ -438,6 +548,169 @@ export function AdminConsole({
     });
   }
 
+  function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const buffer = new ArrayBuffer(rawData.length);
+    const outputArray = new Uint8Array(buffer);
+    for (let i = 0; i < rawData.length; i += 1) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  }
+
+  async function handleEnableWebPush() {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      setWebPush((prev) => ({
+        ...prev,
+        error: 'Trình duyệt hiện tại không hỗ trợ thông báo đẩy nền (Web Push).',
+      }));
+      return;
+    }
+
+    setWebPush((prev) => ({ ...prev, busy: true, error: null, feedback: null }));
+    try {
+      const perm = await Notification.requestPermission();
+      setBrowserPermission(perm);
+      if (perm !== 'granted') {
+        setWebPush((prev) => ({
+          ...prev,
+          busy: false,
+          error:
+            perm === 'denied'
+              ? 'Bạn đã chặn quyền thông báo. Hãy vào Cài đặt trình duyệt / biểu tượng ổ khóa trên thanh địa chỉ để cho phép Thông báo.'
+              : 'Bạn chưa cấp quyền nhận thông báo cho trang quản trị.',
+        }));
+        return;
+      }
+
+      const keyRes = await fetch('/api/admin/push', { cache: 'no-store' });
+      if (!keyRes.ok) throw new Error('Không lấy được khóa cấu hình Web Push từ máy chủ.');
+      const keyData = await keyRes.json();
+      if (!keyData.publicKey) throw new Error('Thiếu VAPID public key.');
+
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(keyData.publicKey),
+        });
+      }
+
+      const subJson = sub.toJSON();
+      if (!subJson.endpoint || !subJson.keys?.p256dh || !subJson.keys?.auth) {
+        throw new Error('Không đọc được thông tin đăng ký Push từ trình duyệt.');
+      }
+
+      const ua = navigator.userAgent || '';
+      const deviceLabel = /iPad|iPhone|iPod/.test(ua)
+        ? 'iPhone / iPad PWA'
+        : /Android/i.test(ua)
+          ? 'Android Chrome'
+          : 'Máy tính';
+
+      const saveRes = await fetch('/api/admin/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          endpoint: subJson.endpoint,
+          keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+          deviceLabel,
+        }),
+      });
+      if (!saveRes.ok) {
+        const errData = await saveRes.json().catch(() => ({}));
+        throw new Error(errData.error || 'Không thể lưu thiết bị nhận thông báo.');
+      }
+      const saveData = await saveRes.json();
+      pushEndpointRef.current = subJson.endpoint;
+      setWebPush((prev) => ({
+        ...prev,
+        busy: false,
+        subscribed: true,
+        subscribedCount: Number(saveData.subscribedCount || 1),
+        feedback: 'Đã bật thông báo đẩy nền thành công! Bạn có thể bấm "Gửi thử Push về máy" để kiểm tra ngay.',
+        error: null,
+      }));
+    } catch (err) {
+      setWebPush((prev) => ({
+        ...prev,
+        busy: false,
+        error: err instanceof Error ? err.message : 'Không thể bật thông báo đẩy nền.',
+      }));
+    }
+  }
+
+  async function handleDisableWebPush() {
+    setWebPush((prev) => ({ ...prev, busy: true, error: null, feedback: null }));
+    try {
+      const reg = await navigator.serviceWorker.getRegistration('/');
+      const sub = await reg?.pushManager.getSubscription();
+      const endpoint = sub?.endpoint || pushEndpointRef.current;
+      if (sub) {
+        await sub.unsubscribe().catch(() => {});
+      }
+      let nextCount = Math.max(0, webPush.subscribedCount - 1);
+      if (endpoint) {
+        const res = await fetch('/api/admin/push', {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ endpoint }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          nextCount = Number(data.subscribedCount ?? nextCount);
+        }
+      }
+      pushEndpointRef.current = null;
+      setWebPush((prev) => ({
+        ...prev,
+        busy: false,
+        subscribed: false,
+        subscribedCount: nextCount,
+        feedback: 'Đã tắt thông báo đẩy nền trên thiết bị này.',
+        error: null,
+      }));
+    } catch (err) {
+      setWebPush((prev) => ({
+        ...prev,
+        busy: false,
+        error: err instanceof Error ? err.message : 'Không thể tắt thông báo đẩy.',
+      }));
+    }
+  }
+
+  async function handleTestWebPush() {
+    setWebPush((prev) => ({ ...prev, testing: true, error: null, feedback: null }));
+    try {
+      const res = await fetch('/api/admin/push/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ endpoint: pushEndpointRef.current || undefined }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || data.lastError || 'Không gửi được thông báo đẩy thử.');
+      }
+      setWebPush((prev) => ({
+        ...prev,
+        testing: false,
+        feedback: `Đã gửi thông báo đẩy tới ${data.sent}/${data.total} thiết bị! Hãy kiểm tra thanh thông báo của điện thoại/máy tính.`,
+        error: null,
+      }));
+    } catch (err) {
+      setWebPush((prev) => ({
+        ...prev,
+        testing: false,
+        error: err instanceof Error ? err.message : 'Lỗi khi gửi thử thông báo đẩy.',
+      }));
+    }
+  }
+
   async function handleRequestBrowserPermission() {
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setBrowserPermission('unsupported');
@@ -448,7 +721,7 @@ export function AdminConsole({
     if (perm === 'granted') {
       new Notification('SEEME Homestay · Đã bật thông báo', {
         body: 'Bạn sẽ nhận cảnh báo ngay khi có khách đặt phòng hoặc chuyển khoản.',
-        icon: '/icon.png',
+        icon: '/icons/icon-192.png',
       });
     }
   }
@@ -1656,9 +1929,13 @@ export function AdminConsole({
               unreadCount={unreadNotificationCount}
               soundEnabled={soundEnabled}
               browserPermission={browserPermission}
+              webPush={webPush}
               onToggleSound={handleToggleSound}
               onTestSound={playBookingNotificationChime}
               onRequestBrowserPermission={() => void handleRequestBrowserPermission()}
+              onEnableWebPush={() => void handleEnableWebPush()}
+              onDisableWebPush={() => void handleDisableWebPush()}
+              onTestWebPush={() => void handleTestWebPush()}
               onOpenBookingFromNotif={(notif) => void handleOpenBookingFromNotif(notif)}
               onMarkRead={(id) => void handleMarkNotifRead(id)}
               onMarkAllRead={() => void handleMarkAllNotifsRead()}
