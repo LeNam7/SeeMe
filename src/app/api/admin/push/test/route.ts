@@ -10,6 +10,11 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => ({}));
   const endpoint = typeof body?.endpoint === 'string' && body.endpoint.trim() ? body.endpoint.trim() : undefined;
+  const delaySec = Math.min(15, Math.max(0, Number(body?.delaySeconds || 0)));
+
+  if (delaySec > 0) {
+    await new Promise((resolve) => setTimeout(resolve, delaySec * 1000));
+  }
 
   const result = await sendOwnerPushNotification(
     {

@@ -6,6 +6,24 @@ const webpush =
   (webpushMod as unknown as { default?: typeof webpushMod }).default || webpushMod;
 
 const VAPID_SETTING_KEY = 'web_push_vapid_keys';
+const LAST_PUSH_STATUS_KEY = 'web_push_last_status';
+
+export interface PushDeliveryDiagnostic {
+  at: string;
+  title: string;
+  total: number;
+  sent: number;
+  failed: number;
+  removed: number;
+  lastError: string | null;
+}
+
+export interface SubscribedDeviceSummary {
+  id: number;
+  deviceLabel: string;
+  gatewayHost: string;
+  updatedAt: string;
+}
 
 export interface VapidKeyPair {
   publicKey: string;
@@ -28,10 +46,7 @@ function resolveVapidSubject(): string {
   if (explicit && (explicit.startsWith('mailto:') || explicit.startsWith('https://'))) {
     return explicit;
   }
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
-  if (siteUrl && siteUrl.startsWith('https://')) {
-    return siteUrl;
-  }
+  // Apple Push (web.push.apple.com) & FCM both reliably accept mailto: subjects
   return 'mailto:admin@seemehomestay.vn';
 }
 
@@ -142,6 +157,51 @@ export async function getPushSubscriptionsCount(): Promise<number> {
   return Number(value || 0);
 }
 
+export async function getPushDiagnostics(): Promise<{
+  devices: SubscribedDeviceSummary[];
+  lastStatus: PushDeliveryDiagnostic | null;
+}> {
+  await ensureDbSchema();
+  const [rows, statusRows] = await Promise.all([
+    db.select().from(schema.pushSubscriptions),
+    db
+      .select()
+      .from(schema.siteSettings)
+      .where(eq(schema.siteSettings.key, LAST_PUSH_STATUS_KEY)),
+  ]);
+
+  const devices: SubscribedDeviceSummary[] = rows.map((r) => {
+    let gatewayHost = 'unknown';
+    try {
+      gatewayHost = new URL(r.endpoint).host;
+    } catch {}
+    return {
+      id: r.id,
+      deviceLabel: r.deviceLabel || 'Thiết bị quản trị',
+      gatewayHost,
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  });
+
+  const lastStatus =
+    statusRows[0] && statusRows[0].value && typeof statusRows[0].value === 'object'
+      ? (statusRows[0].value as PushDeliveryDiagnostic)
+      : null;
+
+  return { devices, lastStatus };
+}
+
+async function saveLastPushDiagnostic(diag: PushDeliveryDiagnostic) {
+  await db
+    .insert(schema.siteSettings)
+    .values({ key: LAST_PUSH_STATUS_KEY, value: diag, updatedAt: new Date() })
+    .onConflictDoUpdate({
+      target: schema.siteSettings.key,
+      set: { value: diag, updatedAt: new Date() },
+    })
+    .catch(() => {});
+}
+
 export async function sendOwnerPushNotification(
   payload: PushPayload,
   onlyEndpoint?: string
@@ -195,16 +255,31 @@ export async function sendOwnerPushNotification(
           typeof err === 'object' && err !== null && 'statusCode' in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
+        const bodyText =
+          typeof err === 'object' && err !== null && 'body' in err
+            ? String((err as { body?: unknown }).body || '')
+            : '';
         if (statusCode === 404 || statusCode === 410) {
           await removePushSubscription(sub.endpoint).catch(() => {});
           removed += 1;
+          lastError = `HTTP ${statusCode} (thiết bị hết hạn, đã tự gỡ): ${bodyText}`.trim();
         } else {
           failed += 1;
-          lastError = err instanceof Error ? err.message : String(err);
+          lastError = `HTTP ${statusCode || 'ERR'}: ${bodyText || (err instanceof Error ? err.message : String(err))}`.trim();
         }
       }
     })
   );
+
+  await saveLastPushDiagnostic({
+    at: new Date().toISOString(),
+    title: payload.title,
+    total: subs.length,
+    sent,
+    failed,
+    removed,
+    lastError: lastError || null,
+  });
 
   return { total: subs.length, sent, failed, removed, lastError };
 }

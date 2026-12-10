@@ -234,6 +234,8 @@ export function AdminConsole({
     isIosNonStandalone: false,
     subscribed: false,
     subscribedCount: 0,
+    devices: [],
+    lastStatus: null,
     busy: false,
     testing: false,
     feedback: null,
@@ -414,11 +416,15 @@ export function AdminConsole({
         'Notification' in window;
 
       let subscribedCount = 0;
+      let devices: WebPushUiState['devices'] = [];
+      let lastStatus: WebPushUiState['lastStatus'] = null;
       try {
         const res = await fetch('/api/admin/push', { cache: 'no-store' });
         if (res.ok) {
           const json = await res.json();
           subscribedCount = Number(json.subscribedCount || 0);
+          devices = Array.isArray(json.devices) ? json.devices : [];
+          lastStatus = json.lastStatus || null;
         }
       } catch {
         // Ignore transient network errors
@@ -432,6 +438,8 @@ export function AdminConsole({
             isIosNonStandalone,
             subscribed: false,
             subscribedCount,
+            devices,
+            lastStatus,
           }));
         }
         return;
@@ -472,6 +480,8 @@ export function AdminConsole({
             isIosNonStandalone,
             subscribed: Boolean(existingSub),
             subscribedCount,
+            devices,
+            lastStatus,
           }));
         }
       } catch {
@@ -481,6 +491,8 @@ export function AdminConsole({
             supported: false,
             isIosNonStandalone,
             subscribedCount,
+            devices,
+            lastStatus,
           }));
         }
       }
@@ -633,9 +645,10 @@ export function AdminConsole({
         busy: false,
         subscribed: true,
         subscribedCount: Number(saveData.subscribedCount || 1),
-        feedback: 'Đã bật thông báo đẩy nền thành công! Bạn có thể bấm "Gửi thử Push về máy" để kiểm tra ngay.',
+        feedback: 'Đã bật thông báo đẩy nền thành công! Bạn có thể bấm "Gửi thử ngay" hoặc "Gửi sau 6s" để test khóa màn hình.',
         error: null,
       }));
+      await refreshPushDiagnostics();
     } catch (err) {
       setWebPush((prev) => ({
         ...prev,
@@ -684,15 +697,42 @@ export function AdminConsole({
     }
   }
 
-  async function handleTestWebPush() {
-    setWebPush((prev) => ({ ...prev, testing: true, error: null, feedback: null }));
+  async function refreshPushDiagnostics() {
+    try {
+      const res = await fetch('/api/admin/push', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        setWebPush((prev) => ({
+          ...prev,
+          subscribedCount: Number(data.subscribedCount ?? prev.subscribedCount),
+          devices: Array.isArray(data.devices) ? data.devices : prev.devices,
+          lastStatus: data.lastStatus || prev.lastStatus,
+        }));
+      }
+    } catch {}
+  }
+
+  async function handleTestWebPush(delaySeconds = 0) {
+    setWebPush((prev) => ({
+      ...prev,
+      testing: true,
+      error: null,
+      feedback:
+        delaySeconds > 0
+          ? `Đang đếm ngược ${delaySeconds} giây — hãy bấm nút nguồn khóa màn hình điện thoại ngay bây giờ!`
+          : null,
+    }));
     try {
       const res = await fetch('/api/admin/push/test', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint: pushEndpointRef.current || undefined }),
+        body: JSON.stringify({
+          endpoint: pushEndpointRef.current || undefined,
+          delaySeconds,
+        }),
       });
       const data = await res.json().catch(() => ({}));
+      await refreshPushDiagnostics();
       if (!res.ok || !data.ok) {
         throw new Error(data.error || data.lastError || 'Không gửi được thông báo đẩy thử.');
       }
@@ -1935,7 +1975,8 @@ export function AdminConsole({
               onRequestBrowserPermission={() => void handleRequestBrowserPermission()}
               onEnableWebPush={() => void handleEnableWebPush()}
               onDisableWebPush={() => void handleDisableWebPush()}
-              onTestWebPush={() => void handleTestWebPush()}
+              onTestWebPush={() => void handleTestWebPush(0)}
+              onTestWebPushDelayed={() => void handleTestWebPush(6)}
               onOpenBookingFromNotif={(notif) => void handleOpenBookingFromNotif(notif)}
               onMarkRead={(id) => void handleMarkNotifRead(id)}
               onMarkAllRead={() => void handleMarkAllNotifsRead()}

@@ -110,6 +110,16 @@ export interface WebPushUiState {
   isIosNonStandalone: boolean;
   subscribed: boolean;
   subscribedCount: number;
+  devices: Array<{ id: number; deviceLabel: string; gatewayHost: string; updatedAt: string }>;
+  lastStatus: {
+    at: string;
+    title: string;
+    total: number;
+    sent: number;
+    failed: number;
+    removed: number;
+    lastError: string | null;
+  } | null;
   busy: boolean;
   testing: boolean;
   feedback: string | null;
@@ -128,6 +138,7 @@ export function AdminNotificationsTab({
   onEnableWebPush,
   onDisableWebPush,
   onTestWebPush,
+  onTestWebPushDelayed,
   onOpenBookingFromNotif,
   onMarkRead,
   onMarkAllRead,
@@ -143,6 +154,7 @@ export function AdminNotificationsTab({
   onEnableWebPush: () => void;
   onDisableWebPush: () => void;
   onTestWebPush: () => void;
+  onTestWebPushDelayed: () => void;
   onOpenBookingFromNotif: (notif: AdminNotificationLog) => void;
   onMarkRead: (id: number) => void;
   onMarkAllRead: () => void;
@@ -317,7 +329,15 @@ export function AdminNotificationsTab({
                     data-test-web-push
                   >
                     <Send className="w-3.5 h-3.5" />
-                    {webPush.testing ? 'Đang gửi...' : 'Gửi thử Push về máy'}
+                    {webPush.testing ? 'Đang gửi...' : 'Gửi thử ngay'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={webPush.testing}
+                    onClick={onTestWebPushDelayed}
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-[#8d3f28]/40 font-semibold text-[#8d3f28] hover:bg-[#8d3f28]/5 disabled:opacity-50"
+                  >
+                    Gửi sau 6s (test khóa màn hình)
                   </button>
                   <button
                     type="button"
@@ -364,6 +384,33 @@ export function AdminNotificationsTab({
           {webPush.error && (
             <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-800 text-[11px] font-medium">
               {webPush.error}
+            </div>
+          )}
+
+          {(webPush.devices.length > 0 || webPush.lastStatus) && (
+            <div className="p-2.5 rounded-lg bg-white border border-black/10 text-[11px] text-[#47423c] space-y-1">
+              {webPush.devices.length > 0 && (
+                <div>
+                  <strong className="text-[#221f1c]">Thiết bị đã đăng ký:</strong>{' '}
+                  {webPush.devices
+                    .map((d) => `${d.deviceLabel} (${d.gatewayHost})`)
+                    .join(' · ')}
+                </div>
+              )}
+              {webPush.lastStatus && (
+                <div>
+                  <strong className="text-[#221f1c]">Lần bắn Push gần nhất:</strong>{' '}
+                  {webPush.lastStatus.sent}/{webPush.lastStatus.total} thành công
+                  {webPush.lastStatus.failed > 0 ? ` · ${webPush.lastStatus.failed} lỗi` : ''}
+                  {webPush.lastStatus.removed > 0 ? ` · ${webPush.lastStatus.removed} hết hạn` : ''}
+                  {' '}({formatRelativeTimeVi(webPush.lastStatus.at)})
+                  {webPush.lastStatus.lastError && (
+                    <span className="block text-red-700 mt-0.5 font-mono text-[10px]">
+                      Chi tiết lỗi: {webPush.lastStatus.lastError}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

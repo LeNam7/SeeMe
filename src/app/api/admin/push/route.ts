@@ -4,6 +4,7 @@ import { ensureSeeded } from '@/db/seed';
 import { requireAdminApi } from '@/lib/admin-guard';
 import {
   getOrCreateVapidKeys,
+  getPushDiagnostics,
   getPushSubscriptionsCount,
   removePushSubscription,
   savePushSubscription,
@@ -23,14 +24,17 @@ export async function GET() {
   const { errorResponse } = await requireAdminApi();
   if (errorResponse) return errorResponse;
 
-  const [vapid, subscribedCount] = await Promise.all([
+  const [vapid, subscribedCount, diag] = await Promise.all([
     getOrCreateVapidKeys(),
     getPushSubscriptionsCount(),
+    getPushDiagnostics(),
   ]);
 
   return NextResponse.json({
     publicKey: vapid.publicKey,
     subscribedCount,
+    devices: diag.devices,
+    lastStatus: diag.lastStatus,
   });
 }
 
